@@ -588,16 +588,19 @@
   }
   $('installBtn').onclick = async () => {
     const btn = $('installBtn'), bar = $('installBar');
-    let link = null;
+    let link = null, device = null, doing = 'picking the micro:bit', asked = 0;
     btn.disabled = true;
     try {
       isay('Pick your micro:bit in the box that appears, then choose Connect.');
-      const device = await navigator.usb.requestDevice({ filters: [{ vendorId: 0x0d28, productId: 0x0204 }] });
+      asked = performance.now();
+      device = await navigator.usb.requestDevice({ filters: [{ vendorId: 0x0d28, productId: 0x0204 }] });
       if (/^990[01]/.test(device.serialNumber || '')) throw new Error('V1');
+      doing = 'fetching the program';
       isay('Fetching the program…');
       const res = await fetch('dream-bit.hex');
       if (!res.ok) throw new Error('could not fetch dream-bit.hex');
       const hex = await res.arrayBuffer();
+      doing = 'connecting to the micro:bit';
       isay('Connecting…');
       link = new DAPjs.DAPLink(new DAPjs.WebUSB(device));
       link.on(DAPjs.DAPLink.EVENT_PROGRESS, p => {
@@ -607,20 +610,33 @@
       await link.connect();
       bar.value = 0;
       bar.hidden = false;
+      doing = 'sending the program';
       await link.flash(hex);
       isay('Done! Dream:bit is on your micro:bit. If it is lying on its face it is asleep: pick it up.');
     } catch (e) {
-      if (e && e.name === 'NotFoundError') {
-        isay('No micro:bit was picked. Plug it in and press the button again.');
-      } else if (e && e.message === 'V1') {
+      const why = (e && e.message) || String(e);
+      if (e && e.name === 'NotFoundError' && asked && performance.now() - asked < 500) {
+        // Nobody can close the box that fast: this browser never showed one.
+        // Browsers built into other apps have navigator.usb but no box to pick from.
+        isay('This browser did not show the box for picking a micro:bit. Open this page in Chrome or Edge itself, not inside another app. Or use the first of the other ways below.');
+        $('otherWays').open = true;
+      } else if (e && e.name === 'NotFoundError') {
+        isay('No micro:bit was picked. If yours was not in the box, check its cable. Then press the button again.');
+      } else if (why === 'V1') {
         isay('That is a micro:bit V1. Dream:bit needs a V2, the kind with a speaker and a gold logo you can touch.');
+      } else if (/claim interface/i.test(why)) {
+        isay('Something else is using the micro:bit. It is probably another tab, such as the Python editor or MakeCode. Close that tab and press the button again.');
       } else {
         console.error(e);
-        isay('That did not work (' + ((e && e.message) || e) + '). Close any other tab that is using the micro:bit, unplug it, plug it in again and try once more. Or use one of the other ways below.');
+        isay('That did not work while ' + doing + ' (' + why + '). '
+          + (doing === 'sending the program' ? 'The micro:bit may show nothing now. Installing again mends it. ' : '')
+          + 'Unplug the micro:bit, plug it in again and press the button once more. Or use one of the other ways below.');
         $('otherWays').open = true;
       }
     } finally {
       if (link) { try { await link.disconnect(); } catch (e) { /* already gone */ } }
+      // Let go of the micro:bit even when connecting failed half way, so other tabs can use it.
+      if (device && device.opened) { try { await device.close(); } catch (e) { /* already gone */ } }
       bar.hidden = true;
       btn.disabled = false;
     }

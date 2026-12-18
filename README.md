@@ -8,7 +8,7 @@ A micro:bit that falls asleep in the dark and dreams about its day.
 
 You need a micro:bit V2 (the kind with a speaker and a gold logo you can touch). There are three ways. Each replaces whatever program is on the micro:bit.
 
-- **From the web page**, in Chrome or Edge on a computer: plug in the micro:bit, press **Install on my micro:bit** on <https://toontalk.github.io/dream-bit/#put>, and pick the micro:bit in the box that appears.
+- **From the web page**, in Chrome or Edge on a computer: plug in the micro:bit, press **Install on my micro:bit** on <https://toontalk.github.io/dream-bit/#put>, and pick the micro:bit in the box that appears. Use Chrome or Edge itself: a browser built into another app cannot show that box, and the page then says so.
 - **In any browser:** download [dream-bit.hex](dream-bit.hex) and drag it onto the drive called MICROBIT.
 - **With the Python editor,** if you want to read or change the program first: download [main.py](main.py), go to [python.microbit.org](https://python.microbit.org), choose **Open** and pick that file (replace the main code if it asks), then choose **Send to micro:bit**.
 
@@ -55,7 +55,8 @@ Dreams are saved on the micro:bit, so they survive unplugging.
 - `tools/build-hex.mjs` — builds `dream-bit.hex`
 - `vendor/` — other people's work that the page and the build use (see below)
 - `mb.ps1` — for Windows: copies the program to the micro:bit over the USB cable and talks to it; nothing to install
-- `tests/` — the small probes used while building it
+- `tests/install-check.mjs` — checks the Install button with a pretend micro:bit
+- `tests/probe.py`, `tests/probe2.py` — the small probes used while building it
 
 ## After changing main.py
 
@@ -68,6 +69,14 @@ node build-hex.mjs
 ```
 
 The page has its own copy of the table of dreams (in `index.html`), so change a dream in both places.
+
+## After changing the Install button
+
+```powershell
+node tests/install-check.mjs
+```
+
+This presses the button in a Chrome nobody sees, with a pretend micro:bit on the other end. It checks what the page sends and what it says when things go wrong. It cannot reach a real micro:bit, because only a person can answer Chrome's box for picking one, so try a real install by hand as well.
 
 ## Loading and watching it from PowerShell
 
