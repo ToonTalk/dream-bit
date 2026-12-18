@@ -1,0 +1,83 @@
+# Dream:bit
+
+A micro:bit that falls asleep in the dark and dreams about its day.
+
+**Try a pretend one in your browser: <https://toontalk.github.io/dream-bit/>**
+
+## Put it on a micro:bit
+
+You need a micro:bit V2 (the kind with a speaker and a gold logo you can touch).
+
+1. Download [main.py](main.py).
+2. Go to [python.microbit.org](https://python.microbit.org), choose **Open** and pick that file. If it asks, replace the main code.
+3. Plug in the micro:bit and choose **Send to micro:bit**.
+
+## How to play
+
+While it is awake (a smiling face), five things can happen to it. It shows that it felt each one:
+
+| What you do | It feels | It shows |
+|---|---|---|
+| Touch the gold logo | pet | a heart |
+| Shake it | shake | a dizzy face |
+| Clap or shout near it | loud | a surprised face |
+| Hold it upside down (logo at the bottom) for a moment | flip | an upside-down smile |
+| Toss it gently and catch it | fly | an arrow up |
+
+It remembers only **the last two** things. Do the same thing twice for a memory of just that.
+
+Now put it to sleep: cover the lights with your hand, lay it on its face, or turn off the room light. After a few seconds the two memories drift by and melt into one dream, with its own little tune, and it says the dream in its sleep. Peek between your fingers to watch.
+
+Give it light again and it yawns and tells you what it dreamed. A new dream lights a new square on the dream map.
+
+There are 15 dreams. Why does pet + fly make a butterfly? Can you guess what loud + flip makes before you try it?
+
+## Buttons
+
+- **A** — tell me the dream again
+- **B** — show the dream map. Rows and columns go pet, shake, loud, flip, fly from the top left. A bright square is a dream it has had; the square where a row and a column cross is the dream those two memories make.
+- **Hold A and B for two seconds** — forget every dream and start again
+
+## Things to try
+
+- Shake it awake in a dark room. It stays up for eight seconds, then dozes off again.
+- Clap while it is dreaming. The noise gets into the dream.
+- Wake it before the dream has started. It keeps its memories for the next sleep.
+- Leave it asleep for a while. Old dreams drift by, dimly and silently.
+
+Dreams are saved on the micro:bit, so they survive unplugging.
+
+## Files
+
+- `main.py` — the whole program (MicroPython, micro:bit V2 only)
+- `index.html` — the web page, with a pretend micro:bit to try
+- `mb.ps1` — for Windows: copies the program to the micro:bit over the USB cable and talks to it; nothing to install
+- `tests/` — the small probes used while building it
+
+## Loading and watching it from PowerShell
+
+`mb.ps1` works when the micro:bit already runs MicroPython (if it does not, use the three steps above once). It expects the micro:bit on `COM3`; add `-Port COM5`, say, if yours is elsewhere.
+
+To load the program:
+
+```powershell
+.\mb.ps1 -Put main.py -Reset
+```
+
+To watch what it is thinking:
+
+```powershell
+.\mb.ps1 -Listen 60000
+```
+
+While it listens, the computer can pretend things happened. Add, for example, `-Send "p@1000,y@4000,d@8000,w@30000"`: `p s l f y` are pet, shake, loud, flip, fly; `d` pretends dark, `w` pretends light, `r` goes back to the real sensors, `?` prints what it remembers.
+
+## How it was made
+
+Ken Kahn plugged a micro:bit into his computer and asked Claude, an AI made by Anthropic, whether it could program it without his help, and to come up with an app that is unusual and that others haven't done. Claude wrote the program, loaded it over the serial port with `mb.ps1`, and tested it by sending pretend events down the cable, since it has no hands. The real shaking, flipping and sleeping were then tried by hand.
+
+Two quick web searches found micro:bit pets that sleep, but none that dream. That is a quick look, not proof.
+
+## License
+
+[MIT](LICENSE)

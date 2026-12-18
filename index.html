@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dream:bit — a micro:bit that dreams</title>
+<meta name="description" content="A micro:bit that falls asleep in the dark and dreams about its day. Try a pretend one here, or put the program on a real micro:bit.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23121833'/%3E%3Cg fill='%23ff5a48'%3E%3Ccircle cx='11' cy='6' r='2.2'/%3E%3Ccircle cx='16' cy='6' r='2.2'/%3E%3Ccircle cx='16' cy='11' r='2.2'/%3E%3Ccircle cx='21' cy='11' r='2.2'/%3E%3Ccircle cx='16' cy='16' r='2.2'/%3E%3Ccircle cx='21' cy='16' r='2.2'/%3E%3Ccircle cx='16' cy='21' r='2.2'/%3E%3Ccircle cx='21' cy='21' r='2.2'/%3E%3Ccircle cx='11' cy='26' r='2.2'/%3E%3Ccircle cx='16' cy='26' r='2.2'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f5efe3; --ink: #1f2540; --soft: #5b6078; --card: #fffaf0; --line: #e0d6c2;
+    --accent: #b3402f; --btn: #fff; --btn-ink: #1f2540; --led: 255 74 54;
+  }
+  body.night {
+    --bg: #070b1d; --ink: #e3e7ff; --soft: #9aa3cf; --card: #0e1430; --line: #232b55;
+    --accent: #ff8a78; --btn: #18204a; --btn-ink: #e3e7ff;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    transition: background 1.2s, color 1.2s;
+  }
+  body::before {            /* stars, only at night */
+    content: ""; position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1.5s;
+    background:
+      radial-gradient(1.5px 1.5px at 12% 18%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 28% 62%, #fff 50%, transparent 51%),
+      radial-gradient(1.5px 1.5px at 44% 9%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 61% 33%, #fff 50%, transparent 51%),
+      radial-gradient(1.5px 1.5px at 77% 14%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 88% 48%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 7% 81%, #fff 50%, transparent 51%),
+      radial-gradient(1.5px 1.5px at 93% 86%, #fff 50%, transparent 51%),
+      radial-gradient(1px 1px at 52% 92%, #fff 50%, transparent 51%);
+  }
+  body.night::before { opacity: .7; }
+  main { max-width: 720px; margin: 0 auto; padding: 28px 18px 60px; position: relative; }
+  h1 { font-size: 2.4rem; line-height: 1.1; margin: 0 0 6px; letter-spacing: -.02em; }
+  h1 span { color: var(--accent); }
+  h2 { font-size: 1.35rem; margin: 44px 0 10px; }
+  p { margin: 0 0 12px; }
+  .lede { font-size: 1.2rem; color: var(--soft); max-width: 34em; }
+  a { color: var(--accent); }
+
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+    padding: 18px; margin-top: 22px; transition: background 1.2s, border-color 1.2s;
+  }
+  .stage { display: flex; justify-content: center; padding: 78px 0 26px; overflow: hidden; }
+
+  /* The pretend micro:bit */
+  .board {
+    position: relative; width: 300px; height: 236px; flex: none;
+    background: linear-gradient(160deg, #262a3d, #14172a); border-radius: 24px;
+    box-shadow: 0 10px 24px rgb(0 0 0 / .28), inset 0 0 0 2px #30354d;
+  }
+  .logo {
+    position: absolute; top: 14px; left: 50%; width: 62px; height: 34px; margin-left: -31px;
+    border: 3px solid #e2b04a; border-radius: 20px; background: transparent; cursor: pointer; padding: 0;
+  }
+  .logo::before, .logo::after {
+    content: ""; position: absolute; top: 9px; width: 9px; height: 9px; border-radius: 50%; background: #e2b04a;
+  }
+  .logo::before { left: 11px; } .logo::after { right: 11px; }
+  .logo:hover, .board.pet .logo { box-shadow: 0 0 14px #ffd27a; background: rgb(226 176 74 / .18); }
+  .key {
+    position: absolute; top: 96px; width: 40px; height: 40px; border-radius: 50%;
+    border: 3px solid #8d93a8; background: #0b0d18; color: #cfd4e6; font: 700 15px system-ui, sans-serif; cursor: pointer;
+  }
+  .key:hover { border-color: #fff; } .key:active { transform: scale(.92); }
+  .key.a { left: 14px; } .key.b { right: 14px; }
+  .leds {
+    position: absolute; top: 60px; left: 50%; margin-left: -70px; width: 140px;
+    display: grid; grid-template-columns: repeat(5, 12px); gap: 6px 20px;
+  }
+  .led {
+    width: 12px; height: 18px; border-radius: 4px; display: block;
+    background: rgb(var(--led) / calc(.07 + .93 * var(--b, 0)));
+    box-shadow: 0 0 calc(15px * var(--b, 0)) rgb(var(--led) / calc(.95 * var(--b, 0)));
+    transition: background .07s, box-shadow .07s;
+  }
+  .edge { position: absolute; left: 0; right: 0; bottom: 0; height: 30px; display: flex; gap: 5px; padding: 0 14px; align-items: end; }
+  .edge i { flex: 1; height: 26px; background: linear-gradient(#e2b04a, #b8862a); border-radius: 5px 5px 0 0; }
+  .edge i:nth-child(even) { flex: .5; height: 20px; opacity: .8; }
+
+  @keyframes shake { 0%,100% { transform: none; } 15% { transform: translateX(-14px) rotate(-5deg); } 30% { transform: translateX(13px) rotate(5deg); } 45% { transform: translateX(-11px) rotate(-4deg); } 60% { transform: translateX(10px) rotate(4deg); } 80% { transform: translateX(-5px) rotate(-2deg); } }
+  @keyframes flip { 0%,100% { transform: none; } 22%,78% { transform: rotate(180deg); } }
+  @keyframes toss { 0%,100% { transform: none; } 45% { transform: translateY(-66px) rotate(7deg); } 55% { transform: translateY(-66px) rotate(9deg); } }
+  @keyframes clap { 0% { box-shadow: 0 10px 24px rgb(0 0 0 / .28), inset 0 0 0 2px #30354d, 0 0 0 0 rgb(255 210 120 / .9); } 100% { box-shadow: 0 10px 24px rgb(0 0 0 / .28), inset 0 0 0 2px #30354d, 0 0 0 46px rgb(255 210 120 / 0); } }
+  .board.shake { animation: shake .65s 2; }
+  .board.flip { animation: flip 1.4s ease-in-out; }
+  .board.toss { animation: toss .95s cubic-bezier(.3,.6,.6,1); }
+  .board.clap { animation: clap .5s ease-out 2; }
+  @media (prefers-reduced-motion: reduce) { .board { animation: none !important; } body, .card, body::before { transition: none; } }
+
+  .say { text-align: center; font-size: 1.15rem; min-height: 3.2em; margin: 0 auto 6px; max-width: 26em; }
+  .acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 4px 0 12px; }
+  button.act, button.light, button.small {
+    font: inherit; color: var(--btn-ink); background: var(--btn); border: 1px solid var(--line);
+    border-radius: 999px; padding: 8px 18px; cursor: pointer; transition: background 1.2s, color 1.2s, border-color 1.2s;
+  }
+  button.act:hover, button.small:hover { border-color: var(--accent); }
+  button.light { display: block; margin: 0 auto; padding: 11px 26px; font-weight: 650; background: #1f2540; color: #fff; border-color: #1f2540; }
+  body.night button.light { background: #ffd978; color: #1b1a12; border-color: #ffd978; }
+  button:focus-visible, .logo:focus-visible, .key:focus-visible, .cell:focus-visible { outline: 3px solid #4a90ff; outline-offset: 2px; }
+  .mem { text-align: center; color: var(--soft); font-size: .95rem; margin: 14px 0 0; }
+  .mem b { color: var(--ink); font-weight: 600; }
+
+  .mapwrap { display: flex; flex-wrap: wrap; gap: 18px 28px; align-items: center; justify-content: center; margin-top: 8px; }
+  .map { display: grid; grid-template-columns: 3.4em repeat(5, 34px); gap: 5px; align-items: center; font-size: .82rem; color: var(--soft); }
+  .map .h { text-align: center; } .map .v { text-align: right; padding-right: 4px; }
+  .cell { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line); background: rgb(var(--led) / .06); padding: 0; cursor: default; }
+  .cell.on { background: rgb(var(--led) / .9); border-color: transparent; box-shadow: 0 0 10px rgb(var(--led) / .5); cursor: pointer; }
+  .cell.new { animation: newcell .5s 6 alternate; }
+  @keyframes newcell { to { background: rgb(var(--led) / .25); box-shadow: none; } }
+  .mapside { max-width: 15em; font-size: .95rem; color: var(--soft); }
+  .mapside strong { color: var(--ink); font-size: 1.1rem; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-top: 10px; }
+  button.small { padding: 4px 12px; font-size: .88rem; }
+  label.snd { font-size: .92rem; color: var(--soft); display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+
+  ol, ul { padding-left: 1.3em; margin: 0 0 12px; } li { margin-bottom: 6px; }
+  table { border-collapse: collapse; width: 100%; margin: 6px 0 14px; font-size: .97rem; }
+  th, td { text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--soft); font-weight: 600; font-size: .88rem; }
+  details { border-top: 1px solid var(--line); padding: 12px 0; }
+  details:last-of-type { border-bottom: 1px solid var(--line); }
+  summary { cursor: pointer; font-weight: 600; }
+  details > :not(summary) { margin-top: 10px; }
+  footer { margin-top: 40px; color: var(--soft); font-size: .92rem; }
+  code { font-size: .92em; background: rgb(127 127 127 / .14); padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Dream<span>:</span>bit</h1>
+  <p class="lede">A micro:bit that falls asleep in the dark and dreams about its day.</p>
+
+  <section class="card" aria-label="Try a pretend Dream:bit">
+    <div class="stage">
+      <div class="board" id="board">
+        <button class="logo" id="logo" aria-label="Pet it (touch the logo)" title="Pet it"></button>
+        <button class="key a" id="btnA" aria-label="Button A: tell me the dream again" title="Tell me the dream again">A</button>
+        <div class="leds" id="leds" role="img" aria-label="The micro:bit's 25 lights"></div>
+        <button class="key b" id="btnB" aria-label="Button B: show the dream map" title="Show the dream map">B</button>
+        <div class="edge" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+    </div>
+    <p class="say" id="say" aria-live="polite"></p>
+    <div class="acts">
+      <button class="act" data-k="0">Pet</button>
+      <button class="act" data-k="1">Shake</button>
+      <button class="act" data-k="2">Clap</button>
+      <button class="act" data-k="3">Flip</button>
+      <button class="act" data-k="4">Toss</button>
+    </div>
+    <button class="light" id="light" aria-pressed="false">Turn the light off</button>
+    <p class="mem">It remembers the last two things: <b id="mem"></b></p>
+  </section>
+
+  <h2>The dream map</h2>
+  <p>Two memories make one dream. There are 15 to find. Why would a pet and a toss make a butterfly? What might a clap and a flip make?</p>
+  <div class="mapwrap">
+    <div class="map" id="map" aria-label="Dream map"></div>
+    <div class="mapside">
+      <p><strong id="count"></strong></p>
+      <p>A bright square is a dream it has had. Tap one to hear it again.</p>
+      <div class="row">
+        <button class="small" id="forget">Forget every dream</button>
+        <label class="snd"><input type="checkbox" id="sound" checked> Sound</label>
+      </div>
+    </div>
+  </div>
+
+  <h2>Put it on a real micro:bit</h2>
+  <p>This page only pretends. A real one feels real shakes and real darkness. You need a <strong>micro:bit V2</strong> (the kind with a speaker and a gold logo you can touch).</p>
+  <ol>
+    <li>Download <a href="main.py" download>main.py</a>.</li>
+    <li>Go to <a href="https://python.microbit.org" target="_blank" rel="noopener">python.microbit.org</a>, choose <strong>Open</strong> and pick that file. If it asks, replace the main code.</li>
+    <li>Plug in the micro:bit and choose <strong>Send to micro:bit</strong>.</li>
+  </ol>
+
+  <details>
+    <summary>How to play with a real one</summary>
+    <table>
+      <tr><th>You do</th><th>It feels</th><th>It shows</th></tr>
+      <tr><td>Touch the gold logo</td><td>pet</td><td>a heart</td></tr>
+      <tr><td>Shake it</td><td>shake</td><td>a dizzy face</td></tr>
+      <tr><td>Clap or shout near it</td><td>loud</td><td>a surprised face</td></tr>
+      <tr><td>Hold it upside down for a moment</td><td>flip</td><td>an upside-down smile</td></tr>
+      <tr><td>Toss it gently and catch it</td><td>fly</td><td>an arrow up</td></tr>
+    </table>
+    <p>To put it to sleep, cover the lights with your hand, lay it on its face, or turn off the room light. The dream plays in the dark, so peek between your fingers. Give it light again and it tells you its dream.</p>
+    <ul>
+      <li><strong>A</strong> tells the dream again. <strong>B</strong> shows the dream map.</li>
+      <li>Hold <strong>A and B</strong> for two seconds to forget every dream.</li>
+      <li>Shake it awake in a dark room and it stays up for eight seconds.</li>
+      <li>Clap while it is dreaming and the noise gets into the dream.</li>
+      <li>Dreams are saved on the micro:bit, so they survive unplugging.</li>
+    </ul>
+  </details>
+
+  <details>
+    <summary>How it works</summary>
+    <p>The whole program is one file, <a href="https://github.com/ToonTalk/dream-bit/blob/main/main.py">main.py</a>, in MicroPython.</p>
+    <ul>
+      <li>It keeps a list of the last two things it felt.</li>
+      <li>The light sensor (the lights themselves, used backwards) and the tilt sensor tell it when it is dark or on its face.</li>
+      <li>Asleep, it looks up the two memories in a table of 15 dreams. Each dream has a name, two pictures and a four-note tune made from the notes of its two memories.</li>
+      <li>In a noisy room it raises the bar for what counts as loud, so music does not fill its head with claps.</li>
+    </ul>
+  </details>
+
+  <details>
+    <summary>How it was made</summary>
+    <p>Ken Kahn plugged a micro:bit into his computer and asked Claude, an AI made by Anthropic, two things: can you program it without my help, and can you come up with an app that is unusual and that others haven't done?</p>
+    <p>Claude found the board on the USB cable, saw that it already ran MicroPython, and wrote a small tool that types a program in over the serial port. Claude has no hands, so it tested Dream:bit by sending pretend events down the cable (a pretend pet, a pretend dark room) and reading what the micro:bit said back. The real shaking, flipping and sleeping were then tried by hand.</p>
+    <p>Is it really new? Two quick web searches found micro:bit pets that sleep, but none that dream. That is a quick look, not proof.</p>
+  </details>
+
+  <footer>
+    <p>Free to use and change under the <a href="https://github.com/ToonTalk/dream-bit/blob/main/LICENSE">MIT license</a>. The program, this page and the loading tool are on <a href="https://github.com/ToonTalk/dream-bit">GitHub</a>.</p>
+  </footer>
+</main>
+
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const KINDS = ['pet', 'shake', 'loud', 'flip', 'fly'];
+  const FELT = ['It felt a pet.', 'It felt a shake.', 'It heard a loud noise.', 'It was held upside down.', 'It flew!'];
+  const MOVE = ['pet', 'shake', 'clap', 'flip', 'toss'];
+  const ICON = ['09090:99999:99999:09990:00900', '00000:09090:00000:09090:90909',
+                '09090:00000:00900:09090:00900', '09990:90009:00000:09090:00000', '00900:09990:90909:00900:00900'];
+  const NOTES = [262, 294, 330, 392, 440];
+  const FACE = '00000:09090:00000:90009:09990', BLINK = '00000:00000:00000:90009:09990',
+        DROWSY = '00000:99099:00000:90009:09990', ASLEEP = '00000:99099:00000:09990:00000',
+        MEH = '09090:00000:00090:00900:09000';
+  // The same table as in main.py: the key is 5 * one memory + the other (smaller first).
+  const DREAMS = {
+    0: ['a kitten', '90009:99999:90909:99999:09990', '90009:99999:99999:99999:09990'],
+    1: ['dancing', '00900:99999:00900:09090:90009', '90909:09990:00900:09090:09090'],
+    2: ['a song', '00900:00990:00909:99900:99900', '09999:09009:09009:99099:99099'],
+    3: ['the moon', '09900:00990:00990:00990:09900', '09900:70990:00990:00990:09900'],
+    4: ['a butterfly', '99099:99999:00900:99999:99099', '09090:09990:00900:09990:09090'],
+    6: ['an earthquake', '00900:09990:99999:09990:09090', '00090:00999:09999:00999:00909'],
+    7: ['a volcano', '00000:00000:00900:09990:99999', '90909:09090:00900:09990:99999'],
+    8: ['a snow globe', '09990:90509:95009:90059:99999', '09990:95009:90059:90509:99999'],
+    9: ['a rocket', '00900:09990:09990:99999:00700', '00900:09990:09990:99999:07070'],
+    12: ['a thunderstorm', '05550:55555:00000:00000:00000', '09990:99999:00900:00090:00900'],
+    13: ['a bat', '09090:99999:99999:90909:00000', '09090:09990:99999:09090:00000'],
+    14: ['fireworks', '00000:00900:09990:00900:00000', '90909:00500:95059:00500:90909'],
+    18: ['pancakes', '00000:00000:00000:09990:55555', '09990:00000:00000:00000:55555'],
+    19: ['outer space', '00007:09990:09990:09990:70000', '50007:09990:09990:09990:70005'],
+    24: ['a bird', '90009:09090:00900:00000:00000', '00000:00900:09090:90009:00000'],
+  };
+
+  // ---- the lights
+  const leds = [];
+  for (let i = 0; i < 25; i++) {
+    const d = document.createElement('i');
+    d.className = 'led';
+    $('leds').append(d);
+    leds.push(d);
+  }
+  function show(img, f = 1) {
+    const s = img.replace(/:/g, '');
+    for (let i = 0; i < 25; i++) leds[i].style.setProperty('--b', Math.min(9, Math.round(s[i] * f)) / 9);
+  }
+  const say = text => { $('say').textContent = text; };
+  const board = $('board');
+  function move(cls, ms) {
+    board.classList.remove('pet', 'shake', 'clap', 'flip', 'toss');
+    void board.offsetWidth;
+    board.classList.add(cls);
+    setTimeout(() => board.classList.remove(cls), ms);
+  }
+
+  // ---- sound
+  let ac = null;
+  const soundOn = () => $('sound').checked;
+  function tone(f1, ms, at = 0, f2 = f1) {
+    if (!soundOn()) return;
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + at / 1000;
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(f1, t);
+      o.frequency.linearRampToValueAtTime(f2, t + ms / 1000);
+      g.gain.setValueAtTime(dark ? 0.07 : 0.16, t);
+      g.gain.linearRampToValueAtTime(0, t + ms / 1000);
+      o.connect(g).connect(ac.destination);
+      o.start(t);
+      o.stop(t + ms / 1000 + 0.02);
+    } catch (e) { /* no sound here: carry on silently */ }
+  }
+  function speak(text, sleepy) {
+    if (!soundOn() || !window.speechSynthesis) return;
+    try {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'en-US';
+      u.rate = sleepy ? 0.6 : 0.95;
+      u.pitch = sleepy ? 0.5 : 1.3;
+      u.volume = sleepy ? 0.6 : 1;
+      speechSynthesis.speak(u);
+    } catch (e) { /* no voice here */ }
+  }
+  const SOUND = [
+    () => [660, 880, 740, 990].forEach((f, i) => tone(f, 90, i * 110)),
+    () => { tone(180, 250, 0, 520); tone(520, 300, 250, 160); },
+    () => { tone(784, 90); tone(1047, 140, 100); },
+    () => tone(760, 500, 0, 240),
+    () => tone(300, 800, 0, 1300),
+  ];
+
+  // ---- what it knows
+  let mem = [];          // the last two things that happened today
+  let last = -1;         // the dream it can tell you about
+  let had = -1;          // the dream it is having tonight
+  let isNew = false, bang = false, dark = false;
+  let mode = 'awake';    // awake, busy, night or morning
+  let found = new Set();
+  try { found = new Set(JSON.parse(localStorage.getItem('dreambit-found') || '[]')); } catch (e) {}
+  const save = () => { try { localStorage.setItem('dreambit-found', JSON.stringify([...found])); } catch (e) {} };
+
+  function drawMem() {
+    $('mem').textContent = mem.length ? mem.map(k => KINDS[k]).join(', then ') : 'nothing yet';
+  }
+  function drawMap(blink = -1) {
+    const map = $('map');
+    map.textContent = '';
+    map.append(document.createElement('span'));
+    for (const k of KINDS) {
+      const h = document.createElement('span');
+      h.className = 'h'; h.textContent = k;
+      map.append(h);
+    }
+    for (let r = 0; r < 5; r++) {
+      const v = document.createElement('span');
+      v.className = 'v'; v.textContent = KINDS[r];
+      map.append(v);
+      for (let c = 0; c < 5; c++) {
+        const k = Math.min(r, c) * 5 + Math.max(r, c), on = found.has(k);
+        const b = document.createElement('button');
+        b.className = 'cell' + (on ? ' on' : '') + (k === blink ? ' new' : '');
+        const pair = KINDS[r] + ' + ' + KINDS[c];
+        b.title = b.ariaLabel = on ? pair + ' = ' + DREAMS[k][0] : pair + ': not dreamed yet';
+        if (on) b.onclick = () => { if (mode === 'awake') { last = k; start(async g => { mode = 'busy'; await tell(g); return idle(g); }); } };
+        map.append(b);
+      }
+    }
+    $('count').textContent = found.size + ' of 15 dreams';
+  }
+
+  // ---- doing things one after another, and stopping when something new happens
+  let gen = 0;
+  const STOP = Symbol('stop');
+  const pause = (ms, g) => new Promise((ok, no) => setTimeout(() => (g === gen ? ok() : no(STOP)), ms));
+  function start(fn) {
+    const g = ++gen;
+    fn(g).catch(e => { if (e !== STOP) console.error(e); });
+  }
+  const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+
+  async function idle(g) {
+    mode = 'awake';
+    show(FACE);
+    if (dark) {                        // shaken awake in the dark: it stays up eight seconds
+      await pause(8000, g);
+      if (dark) return start(night);
+    }
+    for (;;) {
+      await pause(rnd(2000, 6000), g);
+      show(BLINK);
+      await pause(130, g);
+      show(FACE);
+    }
+  }
+
+  function feel(k) {
+    if (mode === 'night') {
+      if (k === 1) { move('shake', 1300); say('Shaken awake!'); return start(morning); }
+      if (k === 2) {
+        move('clap', 1000);
+        SOUND[2]();
+        if (had >= 0) { bang = true; show('99999:'.repeat(5)); say('A noise gets into the dream.'); }
+        return;
+      }
+      return say('It sleeps on.');
+    }
+    if (mode !== 'awake') return;
+    start(async g => {
+      mode = 'busy';
+      mem = mem.concat(k).slice(-2);
+      drawMem();
+      show(ICON[k]);
+      SOUND[k]();
+      move(MOVE[k], 1400);
+      say(FELT[k]);
+      await pause(1500, g);
+      return idle(g);
+    });
+  }
+
+  async function tell(g) {
+    if (last < 0) {
+      show(MEH); say('“No dream yet.”'); speak('No dream yet');
+      await pause(1600, g);
+      return;
+    }
+    const [name, f1, f2] = DREAMS[last];
+    show(f1); say('“I dreamed about ' + name + '.”'); speak('I dreamed about ' + name);
+    await pause(1300, g);
+    for (let i = 0; i < 8; i++) { show(i % 2 ? f2 : f1); await pause(350, g); }
+  }
+
+  async function showMap(g, blink = -1) {
+    for (let i = 0; i < 8; i++) {
+      let s = '';
+      for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+        const k = Math.min(r, c) * 5 + Math.max(r, c);
+        s += k === blink ? (i % 2 ? 3 : 9) : found.has(k) ? 9 : 1;
+      }
+      show(s);
+      await pause(400, g);
+    }
+  }
+
+  async function breathe(ms, g) {
+    for (let i = 1; i * 300 <= ms; i++) {
+      show(ASLEEP, 0.3 + Math.abs(4 - i % 8) / 12);
+      await pause(300, g);
+    }
+  }
+  async function flicker(k, n, lo, hi, g) {
+    for (let i = 0; i < n; i++) {
+      show(DREAMS[k][1 + i % 2], rnd(lo, hi) / 10);
+      await pause(450, g);
+    }
+  }
+
+  async function dream(g) {
+    const a = Math.min(...mem), b = Math.max(...mem), k = a * 5 + b, [name, f1] = DREAMS[k];
+    say('Its memories drift by…');
+    for (let i = 0; i < 8; i++) {      // faster and faster...
+      show(ICON[[a, b][i % 2]], 0.3 + i * 0.06);
+      await pause(500 - i * 55, g);
+    }
+    for (let i = 2; i < 10; i++) {     // ...and they melt into something new
+      show(f1, i / 10);
+      await pause(100, g);
+    }
+    had = k;
+    if (!found.has(k)) { isNew = true; found.add(k); save(); }
+    [NOTES[a], NOTES[b], NOTES[a] * 2, NOTES[b] * 2].forEach((f, i) => tone(f, 170, i * 180));
+    await pause(760, g);
+    speak(name, true);
+    say('“…' + name + '…” it says in its sleep.');
+    await flicker(k, 16, 4, 9, g);
+    for (let i = 6; i > 0; i--) { show(f1, i / 10); await pause(120, g); }
+  }
+
+  async function night(g) {
+    mode = 'night';
+    had = -1; isNew = bang = false;
+    show(DROWSY);
+    say('It is getting sleepy…');
+    await pause(1500, g);
+    say('Asleep.');
+    await breathe(2500, g);
+    if (mem.length) await dream(g);
+    say(had >= 0 ? 'Fast asleep. Turn the light on to hear about its dream.'
+                 : 'Fast asleep, with nothing to dream about. Wake it and do something to it.');
+    for (;;) {
+      await breathe(rnd(7000, 12000), g);
+      if (found.size) {
+        const all = [...found];
+        say('An old dream drifts by…');
+        await flicker(all[rnd(0, all.length - 1)], 8, 2, 4, g);
+        say('Fast asleep.');
+      }
+    }
+  }
+
+  async function morning(g) {
+    mode = 'morning';
+    show(DROWSY);
+    tone(520, 1100, 0, 170);
+    say('It yawns…');
+    await pause(1600, g);
+    show(FACE);
+    if (had < 0) {
+      say(mem.length ? 'It woke before the dream came. It still remembers.' : 'It woke up. It had nothing to dream about.');
+      return idle(g);
+    }
+    mem = [];
+    drawMem();
+    last = had;
+    had = -1;
+    await tell(g);
+    if (bang) {
+      say('“…and a big bang!”'); speak('and a big bang');
+      await pause(1500, g);
+    }
+    if (isNew) {
+      isNew = false;
+      [523, 659, 784, 1047].forEach((f, i) => tone(f, 130, i * 120));
+      drawMap(last);
+      say('A new dream! ' + found.size + ' of 15.');
+      await showMap(g, last);
+      if (found.size === 15) {
+        say('“I have dreamed every dream.”'); speak('I have dreamed every dream');
+        await pause(2600, g);
+      }
+    }
+    return idle(g);
+  }
+
+  // ---- the controls
+  $('logo').onclick = () => feel(0);
+  for (const b of document.querySelectorAll('.act')) b.onclick = () => feel(+b.dataset.k);
+  $('light').onclick = () => {
+    dark = !dark;
+    document.body.classList.toggle('night', dark);
+    $('light').textContent = dark ? 'Turn the light on' : 'Turn the light off';
+    $('light').setAttribute('aria-pressed', dark);
+    if (dark && mode !== 'night') start(night);
+    else if (!dark && mode === 'night') start(morning);
+  };
+  $('btnA').onclick = () => {
+    if (mode === 'night') { say('Woken by a button!'); return start(morning); }
+    if (mode === 'awake') start(async g => { mode = 'busy'; await tell(g); return idle(g); });
+  };
+  $('btnB').onclick = () => {
+    if (mode === 'night') { say('Woken by a button!'); return start(morning); }
+    if (mode === 'awake') start(async g => {
+      mode = 'busy';
+      say('The dream map: ' + found.size + ' of 15.');
+      await showMap(g);
+      return idle(g);
+    });
+  };
+  $('forget').onclick = () => {
+    if (!confirm('Forget every dream it has had?')) return;
+    found.clear();
+    save();
+    last = -1;
+    drawMap();
+    say('All dreams forgotten.');
+  };
+
+  drawMem();
+  drawMap();
+  say('Do two things to it. Then turn the light off.');
+  start(idle);
+})();
+</script>
+</body>
+</html>
