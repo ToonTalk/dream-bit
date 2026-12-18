@@ -16,6 +16,7 @@
     --accent: #ff8a78; --btn: #18204a; --btn-ink: #e3e7ff;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html { -webkit-text-size-adjust: 100%; }
   body {
     margin: 0; background: var(--bg); color: var(--ink);
@@ -121,6 +122,12 @@
   button.small { padding: 4px 12px; font-size: .88rem; }
   label.snd { font-size: .92rem; color: var(--soft); display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
 
+  button.install { margin: 4px 0 10px; background: var(--accent); border-color: var(--accent); color: #fff; }
+  body.night button.install { background: var(--accent); border-color: var(--accent); color: #1b1a12; }
+  button.install:disabled { opacity: .55; cursor: default; }
+  progress { display: block; width: min(100%, 22em); height: 12px; margin: 0 0 8px; accent-color: var(--accent); }
+  .isay { font-weight: 600; min-height: 1.6em; }
+  .note { color: var(--soft); font-size: .95rem; }
   ol, ul { padding-left: 1.3em; margin: 0 0 12px; } li { margin-bottom: 6px; }
   table { border-collapse: collapse; width: 100%; margin: 6px 0 14px; font-size: .97rem; }
   th, td { text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -174,13 +181,29 @@
     </div>
   </div>
 
-  <h2>Put it on a real micro:bit</h2>
+  <h2 id="put">Put it on a real micro:bit</h2>
   <p>This page only pretends. A real one feels real shakes and real darkness. You need a <strong>micro:bit V2</strong> (the kind with a speaker and a gold logo you can touch).</p>
-  <ol>
-    <li>Download <a href="main.py" download>main.py</a>.</li>
-    <li>Go to <a href="https://python.microbit.org" target="_blank" rel="noopener">python.microbit.org</a>, choose <strong>Open</strong> and pick that file. If it asks, replace the main code.</li>
-    <li>Plug in the micro:bit and choose <strong>Send to micro:bit</strong>.</li>
-  </ol>
+  <div id="usbway">
+    <ol>
+      <li>Plug the micro:bit into this computer with a USB cable.</li>
+      <li>Press the button. In the box that appears, pick <strong>BBC micro:bit</strong> and choose <strong>Connect</strong>.</li>
+    </ol>
+    <button class="light install" id="installBtn">Install on my micro:bit</button>
+    <progress id="installBar" max="100" value="0" hidden></progress>
+  </div>
+  <p class="isay" id="installSay" aria-live="polite"></p>
+  <p class="note">Installing can take a minute or so. It replaces whatever program is on the micro:bit, and installing again makes it forget its dreams.</p>
+
+  <details id="otherWays">
+    <summary>Other ways to install</summary>
+    <p><strong>In any browser:</strong> download <a href="dream-bit.hex" download>dream-bit.hex</a>, plug in the micro:bit, and drag the file onto the drive called MICROBIT.</p>
+    <p><strong>With the Python editor,</strong> if you want to read or change the program first:</p>
+    <ol>
+      <li>Download <a href="main.py" download>main.py</a>.</li>
+      <li>Go to <a href="https://python.microbit.org" target="_blank" rel="noopener">python.microbit.org</a>, choose <strong>Open</strong> and pick that file. If it asks, replace the main code.</li>
+      <li>Plug in the micro:bit and choose <strong>Send to micro:bit</strong>.</li>
+    </ol>
+  </details>
 
   <details>
     <summary>How to play with a real one</summary>
@@ -222,9 +245,11 @@
 
   <footer>
     <p>Free to use and change under the <a href="https://github.com/ToonTalk/dream-bit/blob/main/LICENSE">MIT license</a>. The program, this page and the loading tool are on <a href="https://github.com/ToonTalk/dream-bit">GitHub</a>.</p>
+    <p>The Install button sends <a href="https://github.com/microbit-foundation/micropython-microbit-v2">MicroPython for the micro:bit V2</a> along with the program, using <a href="https://github.com/ARMmbed/dapjs">DAPjs</a>. Both are other people's work, shared under the MIT license.</p>
   </footer>
 </main>
 
+<script src="vendor/dapjs/dap.umd.js"></script>
 <script>
 (() => {
   'use strict';
@@ -550,6 +575,55 @@
     last = -1;
     drawMap();
     say('All dreams forgotten.');
+  };
+
+  // ---- installing on a real micro:bit over USB (Chrome and Edge on a computer)
+  // The browser lets this page talk to the micro:bit's USB chip, and DAPjs sends
+  // dream-bit.hex through it: the same thing as dragging the file onto the drive.
+  const isay = text => { $('installSay').textContent = text; };
+  if (!navigator.usb || !window.DAPjs) {
+    $('usbway').hidden = true;
+    $('otherWays').open = true;
+    isay('The Install button needs Chrome or Edge on a computer. In this browser, use the first of the other ways below.');
+  }
+  $('installBtn').onclick = async () => {
+    const btn = $('installBtn'), bar = $('installBar');
+    let link = null;
+    btn.disabled = true;
+    try {
+      isay('Pick your micro:bit in the box that appears, then choose Connect.');
+      const device = await navigator.usb.requestDevice({ filters: [{ vendorId: 0x0d28, productId: 0x0204 }] });
+      if (/^990[01]/.test(device.serialNumber || '')) throw new Error('V1');
+      isay('Fetching the program…');
+      const res = await fetch('dream-bit.hex');
+      if (!res.ok) throw new Error('could not fetch dream-bit.hex');
+      const hex = await res.arrayBuffer();
+      isay('Connecting…');
+      link = new DAPjs.DAPLink(new DAPjs.WebUSB(device));
+      link.on(DAPjs.DAPLink.EVENT_PROGRESS, p => {
+        bar.value = Math.round(p * 100);
+        isay('Installing… ' + Math.round(p * 100) + '%');
+      });
+      await link.connect();
+      bar.value = 0;
+      bar.hidden = false;
+      await link.flash(hex);
+      isay('Done! Dream:bit is on your micro:bit. If it is lying on its face it is asleep: pick it up.');
+    } catch (e) {
+      if (e && e.name === 'NotFoundError') {
+        isay('No micro:bit was picked. Plug it in and press the button again.');
+      } else if (e && e.message === 'V1') {
+        isay('That is a micro:bit V1. Dream:bit needs a V2, the kind with a speaker and a gold logo you can touch.');
+      } else {
+        console.error(e);
+        isay('That did not work (' + ((e && e.message) || e) + '). Close any other tab that is using the micro:bit, unplug it, plug it in again and try once more. Or use one of the other ways below.');
+        $('otherWays').open = true;
+      }
+    } finally {
+      if (link) { try { await link.disconnect(); } catch (e) { /* already gone */ } }
+      bar.hidden = true;
+      btn.disabled = false;
+    }
   };
 
   drawMem();

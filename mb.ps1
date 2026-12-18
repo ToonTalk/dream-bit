@@ -4,17 +4,24 @@
 #   .\mb.ps1 -Code "print(1+1)"            run a line of Python on the micro:bit
 #   .\mb.ps1 -Run probe.py                 run a local file there (not saved)
 #   .\mb.ps1 -Put main.py -Reset           copy a file to the micro:bit and restart it
+#   .\mb.ps1 -Get main.py -To old.py        copy a file from the micro:bit, byte for byte
+#   .\mb.ps1 -Put old.py -As main.py -Exact copy a file to it byte for byte (line ends untouched)
 #   .\mb.ps1 -Listen 20000                 print what the running program says for 20 s
 #   .\mb.ps1 -Listen 20000 -Send "p@1000,s@4000"   ...and type 'p' at 1 s, 's' at 4 s
+#   .\mb.ps1 -Listen 60000 -Until "is awake"       ...and stop as soon as a line says that
 param(
   [string]$Port = 'COM3',
   [string]$Code,
   [string]$Run,
   [string]$Put,
   [string]$As,
+  [switch]$Exact,
+  [string]$Get,
+  [string]$To,
   [switch]$Reset,
   [int]$Listen = 0,
   [string]$Send,
+  [string]$Until,
   [int]$Timeout = 10000
 )
 
@@ -115,30 +122,9 @@ function Get-Sum([byte[]]$b) {
   return $s
 }
 
-try {
-  $sp.Open()
-
-  if ($Code -or $Run -or $Put) {
-    Enter-Raw
-
-    if ($Code) { Show-Result (Invoke-Raw $Code $Timeout) }
-
-    if ($Run) { Show-Result (Invoke-Raw ([IO.File]::ReadAllText($Run)) $Timeout) }
-
-    if ($Put) {
-      $name = if ($As) { $As } else { Split-Path $Put -Leaf }
-      $text = [IO.File]::ReadAllText($Put) -replace "`r`n", "`n"
-      [byte[]]$bytes = $utf8.GetBytes($text)
-      $r = Invoke-Raw "f=open('$name','wb')"
-      if ($r.Err.Trim()) { throw "Could not open $name on the micro:bit: $($r.Err)" }
-      $chunk = 200
-      for ($i = 0; $i -lt $bytes.Length; $i += $chunk) {
-        $n = [Math]::Min($chunk, $bytes.Length - $i)
-        $r = Invoke-Raw ("f.write(" + (ConvertTo-PyBytes $bytes $i $n) + ")")
-        if ($r.Err.Trim()) { throw "Write failed at byte ${i}: $($r.Err)" }
-      }
-      [void](Invoke-Raw "f.close()")
-      $check = @"
+function Get-DeviceSum([string]$name) {
+  # Ask the micro:bit for a file's length and checksum: "length sum".
+  $check = @"
 f=open('$name','rb')
 s=0
 n=0
@@ -152,10 +138,63 @@ while True:
 f.close()
 print(n,s)
 "@
-      $r = Invoke-Raw $check 20000
+  $r = Invoke-Raw $check 30000
+  return ($r.Out.Trim() + $r.Err.Trim())
+}
+
+try {
+  $sp.Open()
+
+  if ($Code -or $Run -or $Put -or $Get) {
+    Enter-Raw
+
+    if ($Get) {
+      $dest = if ($To) { $To } else { $Get }
+      $read = @"
+f=open('$Get','rb')
+while True:
+    b=f.read(48)
+    if not b:
+        break
+    print(''.join(['%02x'%x for x in b]))
+f.close()
+"@
+      $r = Invoke-Raw $read 90000
+      if ($r.Err.Trim()) { throw "Could not read $Get from the micro:bit: $($r.Err)" }
+      $hexText = $r.Out -replace '\s', ''
+      $got = New-Object byte[] ([int]($hexText.Length / 2))
+      for ($i = 0; $i -lt $got.Length; $i++) { $got[$i] = [Convert]::ToByte($hexText.Substring($i * 2, 2), 16) }
+      $want = Get-DeviceSum $Get
+      if ("$($got.Length) $(Get-Sum $got)" -ne $want) { throw "Copy of $Get does not match. The micro:bit says '$want', we got '$($got.Length) $(Get-Sum $got)'" }
+      [IO.File]::WriteAllBytes($dest, $got)
+      Write-Output "Saved $Get to $dest ($($got.Length) bytes), checked."
+    }
+
+    if ($Code) { Show-Result (Invoke-Raw $Code $Timeout) }
+
+    if ($Run) { Show-Result (Invoke-Raw ([IO.File]::ReadAllText($Run)) $Timeout) }
+
+    if ($Put) {
+      $name = if ($As) { $As } else { Split-Path $Put -Leaf }
+      if ($Exact) {
+        [byte[]]$bytes = [IO.File]::ReadAllBytes($Put)
+      } else {
+        $text = [IO.File]::ReadAllText($Put) -replace "`r`n", "`n"
+        [byte[]]$bytes = $utf8.GetBytes($text)
+      }
+      $r = Invoke-Raw "f=open('$name','wb')"
+      if ($r.Err.Trim()) { throw "Could not open $name on the micro:bit: $($r.Err)" }
+      $chunk = 200
+      for ($i = 0; $i -lt $bytes.Length; $i += $chunk) {
+        $n = [Math]::Min($chunk, $bytes.Length - $i)
+        $r = Invoke-Raw ("f.write(" + (ConvertTo-PyBytes $bytes $i $n) + ")")
+        if ($r.Err.Trim()) { throw "Write failed at byte ${i}: $($r.Err)" }
+      }
+      [void](Invoke-Raw "f.close()")
+      $have = Get-DeviceSum $name
       $want = "$($bytes.Length) $(Get-Sum $bytes)"
-      if ($r.Out.Trim() -eq $want) { Write-Output "Copied $name ($($bytes.Length) bytes), checked." }
-      else { throw "Copy of $name does not match. Wanted '$want', the micro:bit has '$($r.Out.Trim())' $($r.Err)" }
+      if ($have -eq $want) { Write-Output "Copied $name ($($bytes.Length) bytes), checked." }
+      else { throw "Copy of $name does not match. Wanted '$want', the micro:bit has '$have'" }
     }
 
     Exit-Raw
@@ -180,7 +219,8 @@ print(n,s)
     }
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $line = New-Object System.Text.StringBuilder
-    while ($sw.ElapsedMilliseconds -lt $Listen) {
+    $found = $false
+    while ($sw.ElapsedMilliseconds -lt $Listen -and -not $found) {
       foreach ($k in $keys) {
         if (-not $k.Sent -and $sw.ElapsedMilliseconds -ge $k.At) {
           $kb = $latin.GetBytes($k.Text)
@@ -196,6 +236,7 @@ print(n,s)
         foreach ($ch in $latin.GetString($buf, 0, $got).ToCharArray()) {
           if ($ch -eq "`n") {
             Write-Output ("{0,6:n1}s  {1}" -f ($sw.ElapsedMilliseconds / 1000), $line.ToString().TrimEnd())
+            if ($Until -and $line.ToString().Contains($Until)) { $found = $true }
             [void]$line.Clear()
           } elseif ($ch -ne "`r") { [void]$line.Append($ch) }
         }

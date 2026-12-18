@@ -6,11 +6,11 @@ A micro:bit that falls asleep in the dark and dreams about its day.
 
 ## Put it on a micro:bit
 
-You need a micro:bit V2 (the kind with a speaker and a gold logo you can touch).
+You need a micro:bit V2 (the kind with a speaker and a gold logo you can touch). There are three ways. Each replaces whatever program is on the micro:bit.
 
-1. Download [main.py](main.py).
-2. Go to [python.microbit.org](https://python.microbit.org), choose **Open** and pick that file. If it asks, replace the main code.
-3. Plug in the micro:bit and choose **Send to micro:bit**.
+- **From the web page**, in Chrome or Edge on a computer: plug in the micro:bit, press **Install on my micro:bit** on <https://toontalk.github.io/dream-bit/#put>, and pick the micro:bit in the box that appears.
+- **In any browser:** download [dream-bit.hex](dream-bit.hex) and drag it onto the drive called MICROBIT.
+- **With the Python editor,** if you want to read or change the program first: download [main.py](main.py), go to [python.microbit.org](https://python.microbit.org), choose **Open** and pick that file (replace the main code if it asks), then choose **Send to micro:bit**.
 
 ## How to play
 
@@ -50,9 +50,24 @@ Dreams are saved on the micro:bit, so they survive unplugging.
 ## Files
 
 - `main.py` — the whole program (MicroPython, micro:bit V2 only)
-- `index.html` — the web page, with a pretend micro:bit to try
+- `dream-bit.hex` — MicroPython with `main.py` inside it, ready to install
+- `index.html` — the web page, with a pretend micro:bit to try and the Install button
+- `tools/build-hex.mjs` — builds `dream-bit.hex`
+- `vendor/` — other people's work that the page and the build use (see below)
 - `mb.ps1` — for Windows: copies the program to the micro:bit over the USB cable and talks to it; nothing to install
 - `tests/` — the small probes used while building it
+
+## After changing main.py
+
+Build the hex again, so the web page and the download carry the new program:
+
+```powershell
+cd tools
+npm install
+node build-hex.mjs
+```
+
+The page has its own copy of the table of dreams (in `index.html`), so change a dream in both places.
 
 ## Loading and watching it from PowerShell
 
@@ -81,3 +96,9 @@ Two quick web searches found micro:bit pets that sleep, but none that dream. Tha
 ## License
 
 [MIT](LICENSE)
+
+Other people's work in here, each under the MIT license:
+
+- **MicroPython for the micro:bit V2**, version 2.1.2, from [microbit-foundation/micropython-microbit-v2](https://github.com/microbit-foundation/micropython-microbit-v2). It is `vendor/micropython-microbit-v2.1.2.hex` and is inside `dream-bit.hex`. Its license is in `vendor/MICROPYTHON-LICENSE.txt`; the parts it is built from have their own licenses, listed in that project.
+- **DAPjs**, version 2.3.0, from [ARMmbed/dapjs](https://github.com/ARMmbed/dapjs). It is `vendor/dapjs/dap.umd.js`, and the Install button uses it to talk to the micro:bit over USB. Its license is beside it.
+- **microbit-fs**, from [microbit-foundation/microbit-fs](https://github.com/microbit-foundation/microbit-fs), is used only by `tools/build-hex.mjs` and is fetched by `npm install`.

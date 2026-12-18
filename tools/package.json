@@ -1,0 +1,11 @@
+{
+  "name": "dream-bit-tools",
+  "private": true,
+  "description": "Builds dream-bit.hex from main.py and the MicroPython runtime.",
+  "scripts": {
+    "build": "node build-hex.mjs"
+  },
+  "devDependencies": {
+    "@microbit/microbit-fs": "0.11.0"
+  }
+}
