@@ -181,6 +181,9 @@
     </div>
   </div>
 
+  <h2>No micro:bit? Use a phone</h2>
+  <p><a href="phone/">Dream:phone</a> turns a phone into the dreamer. It feels real strokes, shakes, claps and jumps, sleeps when you lay it on its face, and dreams the same 15 dreams in color. Open it on the phone itself.</p>
+
   <h2 id="put">Put it on a real micro:bit</h2>
   <p>This page only pretends. A real one feels real shakes and real darkness. You need a <strong>micro:bit V2</strong> (the kind with a speaker and a gold logo you can touch).</p>
   <div id="usbway">
@@ -407,7 +410,7 @@
 
   function feel(k) {
     if (mode === 'night') {
-      if (k === 1) { move('shake', 1300); say('Shaken awake!'); return start(morning); }
+      if (k === 1) { move('shake', 1300); return start(g => morning(g, 'Shaken awake! ')); }
       if (k === 2) {
         move('clap', 1000);
         SOUND[2]();
@@ -510,11 +513,11 @@
     }
   }
 
-  async function morning(g) {
+  async function morning(g, why = '') {
     mode = 'morning';
     show(DROWSY);
     tone(520, 1100, 0, 170);
-    say('It yawns…');
+    say(why + 'It yawns…');
     await pause(1600, g);
     show(FACE);
     if (had < 0) {
@@ -556,11 +559,11 @@
     else if (!dark && mode === 'night') start(morning);
   };
   $('btnA').onclick = () => {
-    if (mode === 'night') { say('Woken by a button!'); return start(morning); }
+    if (mode === 'night') return start(g => morning(g, 'Woken by a button! '));
     if (mode === 'awake') start(async g => { mode = 'busy'; await tell(g); return idle(g); });
   };
   $('btnB').onclick = () => {
-    if (mode === 'night') { say('Woken by a button!'); return start(morning); }
+    if (mode === 'night') return start(g => morning(g, 'Woken by a button! '));
     if (mode === 'awake') start(async g => {
       mode = 'busy';
       say('The dream map: ' + found.size + ' of 15.');

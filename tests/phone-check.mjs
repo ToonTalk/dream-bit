@@ -1,0 +1,343 @@
+// Checks Dream:phone (phone/index.html) with pretend senses, in a Chrome nobody sees.
+//
+//   node tests/phone-check.mjs
+//
+// It gives the page a pretend motion sensor, microphone and camera, then strokes it, shakes it,
+// claps, turns it over, drops it, puts it to bed and wakes it, and looks at what the page did.
+// It does NOT use a real phone: whether a real hand, a real clap and a real jump are felt
+// can only be found out on one. Takes about two minutes. Needs Node 22 or later, and Chrome or Edge.
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = normalize(join(dirname(fileURLToPath(import.meta.url)), '..'));
+const sleep = ms => new Promise(ok => setTimeout(ok, ms));
+
+// A tiny web server for the project folder.
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const server = createServer((req, res) => {
+  const name = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html');
+  const path = normalize(join(root, name));
+  if (!path.startsWith(root) || !existsSync(path) || !statSync(path).isFile()) { res.writeHead(404); res.end('not found'); return; }
+  res.writeHead(200, { 'content-type': types[extname(path)] || 'application/octet-stream' });
+  res.end(readFileSync(path));
+});
+await new Promise(ok => server.listen(0, '127.0.0.1', ok));
+const url = `http://127.0.0.1:${server.address().port}/phone/`;
+
+// This runs in the page before the page's own script: the pretend senses.
+function pretendSenses() {
+  let bare = false;
+  try { bare = sessionStorage.getItem('bare') === '1'; } catch (e) {}
+  if (bare) {                        // a computer with no sensors and no microphone
+    if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('not allowed', 'NotAllowedError'); };
+    return;
+  }
+  let mic = null, hum = 0.004;
+  window.__light = 120;              // what the pretend camera sees: 0 is black, 255 is white
+  navigator.mediaDevices.getUserMedia = async want => {
+    if (want.audio) {
+      const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(), d = a.createMediaStreamDestination();
+      o.frequency.value = 900; g.gain.value = hum; o.connect(g).connect(d); o.start();
+      mic = { a, g };
+      return d.stream;
+    }
+    const c = document.createElement('canvas'), x = c.getContext('2d');
+    c.width = 160; c.height = 120;
+    setInterval(() => { x.fillStyle = `rgb(${window.__light},${window.__light},${window.__light})`; x.fillRect(0, 0, 160, 120); }, 100);
+    return c.captureStream(10);
+  };
+  window.__noise = level => { hum = level; mic.g.gain.setValueAtTime(level, mic.a.currentTime); };
+  window.__burst = (level, ms = 60) => { mic.g.gain.setValueAtTime(level, mic.a.currentTime); mic.g.gain.setValueAtTime(hum, mic.a.currentTime + ms / 1000); };
+  // Movement: __pose says which way the phone is pulled at each moment, as its sensor would.
+  window.__upright = t => [Math.sin(t / 300) * 0.15, 9.81, Math.cos(t / 410) * 0.15];
+  window.__shake = t => [Math.sin(t / 1000 * 2 * Math.PI * 4) * 22, 9.81, 0];
+  window.__pose = window.__upright;
+  window.__feeding = true;
+  const t0 = performance.now();
+  let last = t0;
+  setInterval(() => {
+    const now = performance.now();
+    if (window.dreamPhone && window.__feeding) window.dreamPhone.motion(...window.__pose(now - t0), Math.min(100, now - last));
+    last = now;
+  }, 16);
+  // The same shake, but sent the way a real phone sends it: as devicemotion events.
+  window.__realShake = async () => {
+    window.__feeding = false;
+    const s = performance.now();
+    while (performance.now() - s < 900) {
+      const [x, y, z] = window.__shake(performance.now() - s);
+      window.dispatchEvent(new DeviceMotionEvent('devicemotion', { accelerationIncludingGravity: { x, y, z }, interval: 16 }));
+      await new Promise(ok => setTimeout(ok, 16));
+    }
+    window.__feeding = true;
+  };
+}
+
+const chrome = ['C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find(existsSync);
+if (!chrome) { console.log('Could not find Chrome or Edge.'); process.exit(1); }
+const port = 9300 + Math.floor(Math.random() * 500);
+const profile = mkdtempSync(join(tmpdir(), 'dream-phone-check-'));
+const proc = spawn(chrome, [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--headless=new', '--no-first-run',
+  '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--mute-audio', 'about:blank'], { stdio: 'ignore' });
+
+let ws, failed = 0;
+const check = (what, ok, detail) => {
+  if (!ok) failed++;
+  console.log((ok ? 'PASS  ' : 'FAIL  ') + what + (ok || detail === undefined ? '' : '\n        got: ' + JSON.stringify(detail)));
+};
+try {
+  let page;
+  for (let i = 0; i < 60 && !page; i++) {
+    await sleep(250);
+    try { page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page'); } catch { /* Chrome is still starting */ }
+  }
+  if (!page) throw new Error('Chrome did not start.');
+  ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
+  let next = 1;
+  const waiting = new Map(), pageErrors = [];
+  ws.onmessage = m => {
+    const msg = JSON.parse(m.data);
+    if (msg.id && waiting.has(msg.id)) {
+      const { ok, no } = waiting.get(msg.id);
+      waiting.delete(msg.id);
+      msg.error ? no(new Error(msg.error.message)) : ok(msg.result);
+    } else if (msg.method === 'Runtime.exceptionThrown') {
+      pageErrors.push(msg.params.exceptionDetails.exception?.description || msg.params.exceptionDetails.text);
+    } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
+      pageErrors.push('console.error: ' + msg.params.args.map(a => a.value || a.description).join(' '));
+    }
+  };
+  const send = (method, params = {}) => new Promise((ok, no) => {
+    const id = next++;
+    waiting.set(id, { ok, no });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  const run = async (expression, userGesture = false) => {
+    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r.result.value;
+  };
+  const peek = async () => JSON.parse(await run('JSON.stringify(dreamPhone.peek())'));
+  // Waits until something is true of the page (p is what dreamPhone.peek() gives). Notes what it said meanwhile.
+  let said = [];
+  const until = async (cond, ms) => {
+    const end = Date.now() + ms;
+    for (;;) {
+      const p = await peek();
+      if (said[said.length - 1] !== p.say) said.push(p.say);
+      if (cond(p)) return p;
+      if (Date.now() > end) return null;
+      await sleep(100);
+    }
+  };
+  const awake = () => until(p => p.mode === 'awake', 20000);
+  const pose = (fn, ms) => run(`__pose = ${fn}`).then(() => sleep(ms)).then(() => run('__pose = __upright'));
+  const mouse = (type, x, y) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+  const load = async () => {
+    await send('Page.navigate', { url });
+    for (let i = 0; i < 80; i++) {
+      await sleep(250);
+      if (await run(`document.readyState === 'complete' && !!window.dreamPhone`).catch(() => false)) return;
+    }
+    throw new Error('The page did not load.');
+  };
+  await send('Page.enable');
+  await send('Runtime.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${pretendSenses})()` });
+  await load();
+
+  // ---- before it is woken
+  await pose('__shake', 900);
+  let p = await peek();
+  check('before it is woken it feels nothing', p.mode === 'door' && p.mem.length === 0, p);
+
+  // ---- waking
+  await run(`document.getElementById('wake').click()`, true);
+  p = await awake();
+  check('"Wake it up" wakes it', !!p && /^It is awake!/.test(p.say) && p.sense.has && p.sense.hears, p);
+  await sleep(2500);
+  check('with senses that work, the stand-in buttons stay hidden', await run(`document.getElementById('acts').hidden`));
+
+  // ---- a stroke, and a tap
+  await mouse('mousePressed', 120, 380);
+  for (let i = 1; i <= 12; i++) { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 120 + i * 14, y: 380, button: 'left' }); await sleep(30); }
+  p = await until(q => q.mem.length === 1, 2000);
+  check('a stroke across its face is a pet', !!p && p.mem[0] === 0 && p.face === 'happy', p);
+  await mouse('mouseReleased', 290, 380);
+  await awake();
+  await mouse('mousePressed', 200, 400); await mouse('mouseReleased', 200, 400);
+  await sleep(300);
+  p = await peek();
+  check('a tap is not a pet, and it says to stroke instead', p.mem.length === 1 && p.say === 'Stroke it to pet it.', p);
+
+  // ---- shaking
+  await pose('t => [30, 9.81, 0]', 60);
+  await sleep(700);
+  p = await peek();
+  check('one bump is not a shake', p.mem.length === 1, p.mem);
+  await pose('__shake', 900);
+  p = await until(q => q.mem.length === 2, 2000);
+  check('a shake is felt', !!p && p.mem[1] === 1 && p.face === 'dizzy', p);
+  await awake(); await sleep(600);
+
+  // ---- hearing
+  await run('__burst(0.5)');
+  p = await until(q => q.mem[1] === 2, 1500);
+  check('a sudden noise in a quiet room is a loud noise', !!p && p.face === 'startled', p && p.mem);
+  await awake();
+  await run('__noise(0.2)'); await sleep(3500);
+  p = await peek();
+  check('steady noise is not a loud noise', p.mem.join() === '1,2' && p.sense.usual > 0.15, { mem: p.mem, usual: p.sense.usual });
+  await run('__burst(0.5)'); await sleep(900);
+  p = await peek();
+  check('in a noisy room the same noise is not loud any more', p.mem.join() === '1,2', p.mem);
+  await run('__burst(0.95)');
+  p = await until(q => q.mem.join() === '2,2', 1500);
+  check('but a much louder one still is', !!p, (await peek()).mem);
+  await run('__noise(0.004)');
+  await awake(); await sleep(400);
+
+  // ---- upside down
+  await run('__pose = t => [0, -9.81, 0]');
+  p = await until(q => q.mem.join() === '2,3', 2500);
+  check('held upside down, it knows', !!p && p.face === 'upside', p && p.mem);
+  await awake(); await sleep(1500);
+  p = await peek();
+  check('staying upside down counts once', p.mem.join() === '2,3', p.mem);
+  await run('__pose = __upright');
+  await sleep(600);
+
+  // ---- flying
+  await run('__pose = t => [0.3, 0.6, 0.2]'); await sleep(220);
+  await run('__pose = t => [0, 30, 0]'); await sleep(50);
+  await run('__pose = __upright');
+  p = await until(q => q.mem.join() === '3,4', 1500);
+  check('a moment with no pull at all is flying', !!p && p.face === 'whee', p && p.mem);
+  await awake(); await sleep(500);
+  p = await peek();
+  check('the bump of landing is not taken for a shake', p.mem.join() === '3,4', p.mem);
+
+  // ---- bedtime: on its face, it sleeps and dreams of flip + fly
+  said = [];
+  await run('__pose = t => [0, 0, -9.81]');
+  p = await until(q => q.mode === 'night', 5000);
+  check('laid on its face, it falls asleep', !!p && p.faceDown && p.dark, p);
+  p = await until(q => q.had >= 0, 15000);
+  check('flip + fly makes a dream of outer space', !!p && p.had === 19 && p.bubble && p.bubble.type === 'dream' && p.bubble.k === 19, p);
+  check('its memories drift by first', said.includes('Its memories drift by…'), said);
+  check('the new dream is kept even if the page is closed', /"19"/.test(await run(`localStorage.getItem('dreamphone-found')`)));
+  await sleep(7500);
+  await run('__burst(0.95)');
+  p = await until(q => q.bang, 1500);
+  check('a loud noise in the night gets into the dream', !!p && p.say === 'A noise gets into the dream.', p && p.say);
+
+  // ---- morning
+  said = [];
+  await run('__pose = __upright');
+  p = await awake();
+  check('picked up, it wakes and tells its dream', !!p && said.includes('“I dreamed about outer space.”') && p.last === 19 && p.mem.length === 0, said);
+  check('it adds the big bang', said.includes('“…and a big bang!”'), said);
+  check('it says the dream is new and counts it', said.includes('A new dream! 1 of 15.'), said);
+  check('the dream book shows it', await run(`document.getElementById('bookN').textContent === '1 of 15' && document.querySelectorAll('.cell.on canvas').length === 2`));
+  check('the moon button is a moon again', await run(`!document.getElementById('moonPic').hasAttribute('hidden') && document.getElementById('sunPic').hasAttribute('hidden')`));
+
+  // ---- shaken awake in the dark
+  await pose('__shake', 900);
+  await until(q => q.mem.join() === '1', 2000); await awake(); await sleep(500);
+  await run('__burst(0.95)');
+  await until(q => q.mem.join() === '1,2', 1500); await awake();
+  await run('__pose = t => [0, 0, -9.81]');
+  p = await until(q => q.had >= 0, 20000);
+  check('shake + loud makes a dream of a volcano', !!p && p.had === 7, p);
+  said = [];
+  await run('__pose = t => [Math.sin(t / 1000 * 2 * Math.PI * 4) * 22, 0, -9.81]'); await sleep(900);
+  await run('__pose = t => [0, 0, -9.81]');
+  p = await awake();
+  check('a shake wakes it, and it tells the dream', !!p && said.includes('Shaken awake! It yawns…') && said.includes('“I dreamed about a volcano.”') && p.dark, said);
+  p = await until(q => q.mode === 'night', 11000);
+  check('still on its face, it drops off again', !!p, await peek());
+  said = [];
+  await run('__pose = __upright');
+  p = await awake();
+  check('with nothing to dream about, it says so', !!p && said.includes('It woke up. It had nothing to dream about.'), said);
+
+  // ---- the camera as an eye for the dark
+  await run(`(() => { const o = document.getElementById('eyeOpt'); o.checked = true; o.onchange(); })()`);
+  p = await until(q => q.sense.light > 100, 4000);
+  check('allowed to use the camera, it sees the light', !!p, (await peek()).sense);
+  await run('__light = 4');
+  p = await until(q => q.mode === 'night', 7000);
+  check('when the camera sees dark, it falls asleep', !!p && p.camDark && !p.faceDown, p);
+  await run('__light = 150');
+  p = await until(q => q.mode !== 'night', 4000);
+  check('when the light comes back, it wakes', !!p && !p.camDark, p);
+  await awake();
+  await run(`(() => { const o = document.getElementById('eyeOpt'); o.checked = false; o.onchange(); })()`);
+
+  // ---- the moon button
+  await run(`document.getElementById('moonBtn').click()`);
+  p = await until(q => q.mode === 'night', 2000);
+  check('the moon button puts it to sleep', !!p && p.lightsOff, p);
+  await sleep(1000);
+  await run(`document.getElementById('moonBtn').click()`);
+  p = await awake();
+  check('and wakes it', !!p && !p.dark, p);
+
+  // ---- the same shake, arriving the way a real phone sends it
+  await sleep(500);
+  await run('__realShake()');
+  p = await until(q => q.mem[q.mem.length - 1] === 1, 2000);
+  check('movement sent as real devicemotion events is felt too', !!p, (await peek()).mem);
+
+  // ---- every dream can be drawn
+  const drawn = await run(`(() => {
+    const bad = [], c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
+    c.width = c.height = 120;
+    for (const k of Object.keys(dreamPhone.NAMES)) for (const dt of [0, 1, 2.5, 60]) {
+      try {
+        x.clearRect(0, 0, 120, 120);
+        dreamPhone.roundDream(x, 60, 60, 60, +k, dreamPhone.SCENES[k].still + dt);
+        const d = x.getImageData(0, 0, 120, 120).data, colors = new Set();
+        for (let i = 0; i < d.length; i += 16) colors.add((d[i] >> 3) + ',' + (d[i + 1] >> 3) + ',' + (d[i + 2] >> 3));
+        if (colors.size < 30) bad.push(dreamPhone.NAMES[k] + ' has only ' + colors.size + ' colors');
+      } catch (e) { bad.push(dreamPhone.NAMES[k] + ': ' + e.message); }
+    }
+    return { n: Object.keys(dreamPhone.NAMES).length, bad };
+  })()`);
+  check('all 15 dreams draw, at four moments each', drawn.n === 15 && drawn.bad.length === 0, drawn);
+
+  // ---- a computer with no motion sensor and no microphone
+  await run(`sessionStorage.setItem('bare', '1')`);
+  await load();
+  await run(`document.getElementById('wake').click()`, true);
+  await awake();
+  p = await until(q => /buttons stand in/.test(q.say), 5000);
+  check('with no sensors, the buttons appear and it says why', !!p && !(await run(`document.getElementById('acts').hidden`)), await peek());
+  await run(`document.querySelector('#acts [data-k="4"]').click()`);
+  p = await until(q => q.mem.join() === '4', 1500);
+  check('the Jump button stands in for a jump', !!p, (await peek()).mem);
+  check('the dreams found earlier are still in the book', await run(`document.getElementById('bookN').textContent`) === '2 of 15');
+
+  check('no errors in the page', pageErrors.length === 0, pageErrors);
+} catch (e) {
+  failed++;
+  console.log('FAIL  the check itself broke: ' + e.message);
+} finally {
+  try { ws && ws.close(); } catch { /* already closed */ }
+  proc.kill();
+  server.close();
+  await sleep(800);
+  try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* Chrome may still hold a file */ }
+}
+console.log(failed ? `\n${failed} FAILED` : '\nAll passed (with pretend senses; a real phone still has to be tried by hand).');
+process.exitCode = failed ? 1 : 0;

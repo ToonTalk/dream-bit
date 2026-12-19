@@ -56,6 +56,8 @@ Dreams are saved on the micro:bit, so they survive unplugging.
 - `vendor/` — other people's work that the page and the build use (see below)
 - `mb.ps1` — for Windows: copies the program to the micro:bit over the USB cable and talks to it; nothing to install
 - `tests/install-check.mjs` — checks the Install button with a pretend micro:bit
+- `phone/` — Dream:phone, the same idea for a phone (see below)
+- `tests/phone-check.mjs` — checks Dream:phone with pretend senses
 - `tests/probe.py`, `tests/probe2.py` — the small probes used while building it
 
 ## After changing main.py
@@ -68,7 +70,7 @@ npm install
 node build-hex.mjs
 ```
 
-The page has its own copy of the table of dreams (in `index.html`), so change a dream in both places.
+The page has its own copy of the table of dreams (in `index.html`), and Dream:phone has the names and its own drawings (in `phone/index.html`), so change a dream in all three places.
 
 ## After changing the Install button
 
@@ -77,6 +79,38 @@ node tests/install-check.mjs
 ```
 
 This presses the button in a Chrome nobody sees, with a pretend micro:bit on the other end. It checks what the page sends and what it says when things go wrong. It cannot reach a real micro:bit, because only a person can answer Chrome's box for picking one, so try a real install by hand as well.
+
+## Dream:phone
+
+The same idea for a phone: <https://toontalk.github.io/dream-bit/phone/>. Open it on the phone itself.
+The whole screen is its face.
+
+- **Pet**: stroke its face. **Shake**: shake it. **Loud**: clap. **Flip**: hold it upside down.
+  **Fly**: hold it tight and jump. Never throw a phone.
+- **Sleep**: lay it on its face, or press the moon. It can also sleep when the room goes dark,
+  if you let it use the camera to see.
+- **Wake**: pick it up. It tells you its dream and shows it.
+- The 15 dreams are the same as the micro:bit's, drawn in color and moving. The dream book
+  keeps them, and a dream can be shared as a picture.
+
+It uses the phone's motion sensor, touch screen, microphone, speaker and voice, and where the
+phone has them its buzzer and (if allowed) its camera. Nothing it hears or sees is kept or sent
+anywhere. It can be added to the home screen and then opens with no internet.
+On a computer, buttons stand in for the senses it lacks.
+
+`phone/index.html` is the whole app. `phone/sw.js` lets it open offline, and
+`phone/manifest.webmanifest` and the icons are for the home screen (`phone/icon.svg` is the
+drawing the icon pictures were made from).
+
+After changing it:
+
+```powershell
+node tests/phone-check.mjs
+```
+
+That strokes, shakes, claps at, turns over, drops, beds and wakes it with pretend senses, in a
+Chrome nobody sees. It cannot tell whether a real hand, clap or jump is felt on a real phone:
+try those by hand. The menu's "What it senses right now" shows the numbers it is going by.
 
 ## Loading and watching it from PowerShell
 
