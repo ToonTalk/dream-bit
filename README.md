@@ -90,6 +90,9 @@ The whole screen is its face.
 - **Sleep**: lay it on its face, or press the moon. It can also sleep when the room goes dark,
   if you let it use the camera to see.
 - **Wake**: pick it up. It tells you its dream and shows it.
+- A phone turns its picture as you turn the phone, so its face would never be upside down. So on
+  a phone the page fills the screen and asks it to stay still ("Fill the screen" in the menu).
+  A browser that will not do that (an iPhone's) needs auto-rotate switched off.
 - The 15 dreams are the same as the micro:bit's, drawn in color and moving. The dream book
   keeps them, and a dream can be shared as a picture.
 

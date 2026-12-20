@@ -151,6 +151,7 @@
   <label class="opt"><input type="checkbox" id="soundOpt" checked> <span>Sound and buzzing</span></label>
   <label class="opt"><input type="checkbox" id="actsOpt"> <span>Show buttons for pet, shake, clap, flip and jump</span></label>
   <label class="opt"><input type="checkbox" id="eyeOpt"> <span>Let it see when the room goes dark (uses the camera; nothing it sees is kept or sent anywhere)</span></label>
+  <label class="opt" id="stillRow"><input type="checkbox" id="stillOpt"> <span>Fill the screen, so its face does not turn when the phone turns</span></label>
   <details>
     <summary>How to play</summary>
     <ul>
@@ -160,6 +161,7 @@
       <li><b>Wake it.</b> Pick it up, and it tells you its dream.</li>
       <li>Two memories make one dream. There are 15 to find.</li>
       <li><b>Never throw a phone.</b> A jump is enough to make it fly.</li>
+      <li id="turnTip">If its face turns when you turn the phone, choose “Fill the screen” above.</li>
     </ul>
   </details>
   <details id="sensesBox">
@@ -754,7 +756,7 @@
     // Upside down: its top points at the floor.
     upMs = lp[1] < -6.5 ? upMs + dt : 0;
     if (lp[1] > -2) flipReady = true;
-    if (upMs >= 600 && flipReady) { flipReady = false; feel(3); }
+    if (upMs >= 600 && flipReady && mode === 'awake') { flipReady = false; feel(3); }
     // On its face, and lying still: that is bedtime.
     if (lp[2] < -7) { backMs = 0; if (push < 1.5) downMs += dt; }
     else if (lp[2] > -4) { downMs = 0; backMs += dt; }
@@ -827,6 +829,27 @@
     if (camDark && brightMs >= 1000) { camDark = false; darkChanged(); }
   }
 
+  // ---- keeping its face the same way up as the phone. A phone turns its picture as you turn it,
+  // so its face would never be upside down. A page that fills the screen may ask it not to.
+  const canFill = !!document.documentElement.requestFullscreen && !!(screen.orientation && screen.orientation.lock);
+  const handheld = navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches;
+  let fillAgain = false, gripUntil = 0, turnHinted = false;
+  async function holdStill() {
+    if (!canFill) return;
+    try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (e) { return; }
+    try { await screen.orientation.lock('portrait-primary'); } catch (e) { /* this phone or browser will not hold it */ }
+  }
+  const screenAngle = () => (screen.orientation && typeof screen.orientation.angle === 'number' ? screen.orientation.angle : +window.orientation || 0);
+  function screenTurned() {          // it turned after all: an iPhone, or the screen is not filled
+    gripUntil = performance.now() + 700;
+    if (!screenAngle() || turnHinted || !sense.has || (mode !== 'awake' && mode !== 'busy')) return;
+    turnHinted = true;
+    say('Its face turned with the screen. To keep it still, ' + (canFill ? 'choose “Fill the screen” in the menu.' : 'switch auto-rotate off.'));
+  }
+  if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', screenTurned);
+  addEventListener('orientationchange', screenTurned);
+  document.addEventListener('fullscreenchange', () => { $('stillOpt').checked = !!document.fullscreenElement; });
+
   // ---- keeping the screen on while it is awake or dreaming
   async function keepAwake() {
     try { if (navigator.wakeLock && document.visibilityState === 'visible') await navigator.wakeLock.request('screen'); } catch (e) {}
@@ -845,9 +868,13 @@
   });
   cv.addEventListener('pointermove', e => {
     if (!touch || e.pointerId !== touch.id) return;
-    touch.far += Math.hypot(e.clientX - touch.x, e.clientY - touch.y);
+    const far = Math.hypot(e.clientX - touch.x, e.clientY - touch.y);
     touch.x = e.clientX; touch.y = e.clientY;
-    if (!touch.pet && touch.far > 60 && lp[2] > -6) {
+    // A hand that grips it to turn it over is not stroking it. So a finger only counts while the
+    // phone is held still and the right way up, and the jump when the screen turns does not count.
+    if (!touch.pet && (sense.push > 2.5 || lp[1] < -3 || lp[2] < -6 || performance.now() < gripUntil)) { touch.far = 0; touch.grip = true; return; }
+    touch.far += far;
+    if (!touch.pet && touch.far > 60) {
       touch.pet = true;
       purr(true);
       if (mode === 'night') say('It smiles in its sleep.'); else feel(0);
@@ -858,7 +885,8 @@
     const t = touch;
     touch = null;
     purr(false);
-    if (t.pet || t.far > 12) return;
+    if (fillAgain && e.type === 'pointerup') { fillAgain = false; if (!document.fullscreenElement) holdStill(); }
+    if (t.pet || t.grip || t.far > 12) return;
     if (mode === 'awake') { blinkEnd = performance.now() + 160; tone(880, 60); say('Stroke it to pet it.'); }
     else if (mode === 'night') say('It sleeps on. ' + howToWake() + ' to wake it.');
   }
@@ -1106,6 +1134,13 @@
     if (!$('eyeOpt').checked) return stopEye();
     try { await startEye(); } catch (e) { $('eyeOpt').checked = false; keep('dreamphone-eye', false); say('It cannot use the camera here.'); }
   };
+  $('stillRow').hidden = !canFill;
+  if (!canFill) $('turnTip').textContent = 'If its face turns when you turn the phone, switch auto-rotate off.';
+  $('stillOpt').onchange = () => {
+    const fill = $('stillOpt').checked;
+    $('menu').close();
+    if (fill) holdStill(); else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  };
   let forgetStep = 0;
   $('forget').onclick = () => {
     if (!forgetStep) { forgetStep = 1; $('forget').textContent = 'Really forget all ' + count() + ' dreams? Press again'; return; }
@@ -1121,7 +1156,8 @@
       + (sense.has ? 'How heavy it feels: ' + sense.pull.toFixed(1) + '. It is about 10 at rest and near 0 when it flies. Lowest lately: ' + sense.low.toFixed(1) + '.\n'
         + 'How hard it is pushed: ' + sense.push.toFixed(1) + '. A shake is 8 or more, back and forth.\n' : '')
       + (sense.hears ? 'Sound: ' + sense.loud.toFixed(2) + '. Usually ' + sense.usual.toFixed(2) + ' here, so loud is above ' + loudLine().toFixed(2) + '.\n' : 'Sound: it cannot hear here.\n')
-      + (sense.light >= 0 ? 'Light: ' + Math.round(sense.light) + ' out of 255. Dark is below 30.' : 'Light: it is not using the camera.');
+      + (sense.light >= 0 ? 'Light: ' + Math.round(sense.light) + ' out of 255. Dark is below 30.' : 'Light: it is not using the camera.')
+      + (screenAngle() ? '\nThe screen has turned ' + screenAngle() + '° from the phone.' : '');
   }, 250);
 
   // ---- waking it for the first time. One tap lets it make sounds and ask to use its senses.
@@ -1131,11 +1167,13 @@
     let moves = true;
     try { if (ios) moves = (await DeviceMotionEvent.requestPermission()) === 'granted'; } catch (e) { moves = false; }
     if (moves) addEventListener('devicemotion', onMotion);
+    if (handheld) holdStill();         // it has to start inside the tap; no need to wait for it
     try { await startEars(); } catch (e) { /* no microphone, or not allowed */ }
     if ($('eyeAtDoor').checked) {
       try { await startEye(); $('eyeOpt').checked = true; keep('dreamphone-eye', true); } catch (e) { keep('dreamphone-eye', false); }
     } else keep('dreamphone-eye', false);
     keepAwake();
+    fillAgain = handheld && canFill;   // the microphone question can undo it: the next tap fills the screen again
     $('door').hidden = true;
     document.body.classList.remove('door', 'night');
     drawMem();

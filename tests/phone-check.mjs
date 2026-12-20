@@ -36,6 +36,17 @@ function pretendSenses() {
     if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('not allowed', 'NotAllowedError'); };
     return;
   }
+  // Note down when the page asks to fill the screen and to stop it turning.
+  window.__asked = [];
+  Element.prototype.requestFullscreen = async function () { window.__asked.push('fill'); };
+  if (window.ScreenOrientation) ScreenOrientation.prototype.lock = async function (how) { window.__asked.push('hold ' + how); };
+  let hand = false;
+  try { hand = sessionStorage.getItem('hand') === '1'; } catch (e) {}
+  if (hand) {                        // make this Chrome look like a phone held in a hand: a touch screen and no mouse
+    Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5 });
+    const real = window.matchMedia.bind(window);
+    window.matchMedia = q => (q === '(pointer: coarse)' ? { matches: true } : real(q));
+  }
   let mic = null, hum = 0.004;
   window.__light = 120;              // what the pretend camera sees: 0 is black, 255 is white
   navigator.mediaDevices.getUserMedia = async want => {
@@ -167,6 +178,7 @@ try {
   check('"Wake it up" wakes it', !!p && /^It is awake!/.test(p.say) && p.sense.has && p.sense.hears, p);
   await sleep(2500);
   check('with senses that work, the stand-in buttons stay hidden', await run(`document.getElementById('acts').hidden`));
+  check('on a computer it does not take over the whole screen', (await run('__asked.length')) === 0);
 
   // ---- a stroke, and a tap
   await mouse('mousePressed', 120, 380);
@@ -216,6 +228,28 @@ try {
   check('staying upside down counts once', p.mem.join() === '2,3', p.mem);
   await run('__pose = __upright');
   await sleep(600);
+
+  // ---- upside down while it is busy with something else
+  await pose('__shake', 900);
+  await until(q => q.mem.join() === '3,1', 2000);
+  await run('__pose = t => [0, -9.81, 0]');          // straight over, while it is still dizzy
+  p = await until(q => q.mem.join() === '1,3', 4000);
+  check('turned upside down while it is still busy, the flip counts as soon as it is free', !!p, (await peek()).mem);
+  await awake();
+  await run('__pose = __upright');
+  await sleep(700);
+
+  // ---- a hand gripping it while it is turned over: a thumb slides on the glass
+  await mouse('mousePressed', 60, 500);
+  await run(`(() => { const s = performance.now(); __pose = () => { const f = Math.min(1, (performance.now() - s) / 1000) * Math.PI; return [-9.81 * Math.sin(f), 9.81 * Math.cos(f), 0]; }; })()`);
+  for (let i = 1; i <= 15; i++) { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 60 + i * 10, y: 500, button: 'left' }); await sleep(60); }
+  p = await until(q => q.mem.join() === '3,3', 3000);
+  check('a thumb sliding on the glass as it is turned over is not a pet, and the flip is felt', !!p, (await peek()).mem);
+  await mouse('mouseReleased', 210, 500);
+  await awake();
+  check('letting go of the grip is not taken for a tap', (await peek()).say !== 'Stroke it to pet it.', (await peek()).say);
+  await run('__pose = __upright');
+  await sleep(700);
 
   // ---- flying
   await run('__pose = t => [0.3, 0.6, 0.2]'); await sleep(220);
@@ -299,6 +333,21 @@ try {
   p = await until(q => q.mem[q.mem.length - 1] === 1, 2000);
   check('movement sent as real devicemotion events is felt too', !!p, (await peek()).mem);
 
+  // ---- the screen turns with the phone (auto-rotate) while a finger rests on it
+  await awake(); await sleep(1700);
+  const before = (await peek()).mem.join();
+  await mouse('mousePressed', 100, 300);
+  await send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 2, mobile: true, screenOrientation: { type: 'landscapePrimary', angle: 90 } });
+  await sleep(200);
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 500, y: 200, button: 'left' });   // the same finger, on the turned picture
+  await sleep(400);
+  p = await peek();
+  check('the jump of a resting finger when the screen turns is not a pet', p.mem.join() === before, p.mem);
+  check('it says how to keep its face still', /^Its face turned with the screen\. To keep it still, choose “Fill the screen” in the menu\.$/.test(p.say), p.say);
+  await mouse('mouseReleased', 500, 200);
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } });
+  await sleep(300);
+
   // ---- every dream can be drawn
   const drawn = await run(`(() => {
     const bad = [], c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
@@ -316,8 +365,18 @@ try {
   })()`);
   check('all 15 dreams draw, at four moments each', drawn.n === 15 && drawn.bad.length === 0, drawn);
 
+  // ---- a phone held in a hand: it fills the screen and asks it not to turn
+  await run(`sessionStorage.setItem('hand', '1')`);
+  await load();
+  await run(`document.getElementById('wake').click()`, true);
+  await awake();
+  check('on a phone, waking it fills the screen and holds it upright', (await run('__asked.join()')) === 'fill,hold portrait-primary', await run('__asked.join()'));
+  await mouse('mousePressed', 200, 400); await mouse('mouseReleased', 200, 400);
+  await sleep(300);
+  check('if that was undone, the next tap asks again', (await run('__asked.join()')) === 'fill,hold portrait-primary,fill,hold portrait-primary', await run('__asked.join()'));
+
   // ---- a computer with no motion sensor and no microphone
-  await run(`sessionStorage.setItem('bare', '1')`);
+  await run(`sessionStorage.removeItem('hand'); sessionStorage.setItem('bare', '1')`);
   await load();
   await run(`document.getElementById('wake').click()`, true);
   await awake();
