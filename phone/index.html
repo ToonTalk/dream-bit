@@ -178,7 +178,7 @@
     </ul>
     <p>Then let it dream:</p>
     <ul>
-      <li><b>One thing at a time.</b> Each thing takes it a second or two. Wait until its face is calm before the next.</li>
+      <li><b>One thing at a time.</b> Each thing takes it a second or two. Wait until its face is calm before the next. A stroke it will feel as soon as it can.</li>
       <li><b>It remembers the last two things.</b> They show at the top.</li>
       <li><b>Let it sleep.</b> Lay it on its face and leave it still for two seconds. Or press the moon, and watch it dream about its two memories.</li>
       <li><b>Wake it.</b> Pick it up, and it tells you its dream. A shake wakes it too.</li>
@@ -196,6 +196,7 @@
     <p><button id="forget" class="plain">Forget every dream</button></p>
   </details>
   <p class="links">There is a <a href="../">Dream:bit for a micro:bit</a> too, with the same 15 dreams.</p>
+  <p class="sub" id="about" hidden><span id="copyOf"></span> <span id="newer" hidden>A newer one is ready. <button class="plain" id="loadNew">Load it</button></span></p>
   <div class="ends"><button class="shut" autofocus>Close</button></div>
 </dialog>
 
@@ -604,17 +605,22 @@
   async function idle(g) {
     mode = 'awake';
     face('awake'); bubble(null);
-    if (stroke && !stroke.felt && performance.now() - stroke.at < stroke.wait) {
-      stroke.felt = true;
-      return feel(0);                  // it was stroked while it was busy: it feels that now
-    }
+    canCut = false;
+    if (strokeNow()) return;           // it was stroked while it was busy: it feels that now
     if (dark) {                        // shaken awake in the dark: it stays up eight seconds
       await pause(8000, g);
       if (dark) start(night);
     }
   }
 
-  let hinted = false;
+  let hinted = false, canCut = false;
+  // A stroke that was waiting for it to be free: is it still good? Then it is felt now.
+  function strokeNow() {
+    if (!stroke || stroke.felt || performance.now() - stroke.at >= stroke.wait) return false;
+    stroke.felt = true;
+    feel(0);
+    return true;
+  }
   function feel(k, byHand = false) {
     if (mode === 'night') {
       if (k === 1) return start(g => morning(g, 'Shaken awake! '));
@@ -626,7 +632,13 @@
       if (byHand) say('It sleeps on. ' + howToWake() + ' to wake it.');
       return;
     }
-    if (mode !== 'awake') return;
+    if (mode !== 'awake') {
+      // Only a stroke can cut in, and only once it has begun to tell its dream. Noises do not:
+      // people talk while it tells its dream.
+      if (!(k === 0 && mode === 'morning' && canCut)) return;
+      canCut = false;
+      if (isNew) { isNew = false; drawBook(last); flashBook(4); }
+    }
     start(async g => {
       mode = 'busy';
       mem = mem.concat(k).slice(-2);
@@ -666,7 +678,11 @@
     }
     bubble({ type: 'dream', k });      // ...and they melt into something new
     had = k;
-    if (!(k in found)) { isNew = true; found[k] = Date.now(); save(); }
+    if (!(k in found)) {               // a new one: the book and its count show it at once, not only in the morning
+      isNew = true; found[k] = Date.now(); save();
+      drawBook(k);
+      flashBook(2);
+    }
     [NOTES[a], NOTES[b], NOTES[a] * 2, NOTES[b] * 2].forEach((f, i) => tone(f, 170, i * 180));
     swell(NOTES[a] / 2, 8000); swell(NOTES[b] / 2 * 1.5, 8000);
     buzz([40, 90, 40]);
@@ -707,6 +723,7 @@
 
   async function morning(g, why = '') {
     mode = 'morning';
+    canCut = false;
     bubble(null);
     face('yawn');
     tone(520, 1100, 0, 170);
@@ -721,6 +738,8 @@
     drawMem();
     last = had;
     had = -1;
+    // A second into telling its dream, a stroke may cut in: it need not wait for the end.
+    setTimeout(() => { if (g === gen && mode === 'morning') { canCut = true; strokeNow(); } }, 1000);
     await tell(g);
     if (bang) {
       face('startled'); say('“…and a big bang!”'); speak('and a big bang');
@@ -731,7 +750,7 @@
       isNew = false;
       [523, 659, 784, 1047].forEach((f, i) => tone(f, 130, i * 120));
       drawBook(last);
-      $('bookBtn').classList.remove('fresh'); void $('bookBtn').offsetWidth; $('bookBtn').classList.add('fresh');
+      flashBook(4);
       say('A new dream! ' + count() + ' of 15.');
       await pause(2400, g);
       if (count() === 15) {
@@ -756,10 +775,11 @@
 
   // ---- feeling movement: the phone's motion sensor says which way it is pulled, many times a second
   const ios = typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
-  const sense = { has: false, pull: 9.81, low: 9.81, lowAt: 0, push: 0, loud: 0, usual: 0.02, hears: false, light: -1 };
+  const sense = { has: false, pull: 9.81, low: 9.81, lowAt: 0, push: 0, turning: false, loud: 0, usual: 0.02, hears: false, light: -1 };
   const lp = [0, 0, 9.81];             // the steady pull: which way is up
   const rest = { x: 0, y: 0 }, slosh = { x: 0, y: 0 };
   let mt = 0, fallMs = 0, flyQuiet = 0, shakeQuiet = 0, turns = [], peak = null, upMs = 0, flipReady = true, downMs = 0, backMs = 0;
+  let was = [], wasAt = 0;             // which way was down over the last half second
   function motionSample(x, y, z, dt) {
     if (!sense.has) { sense.has = true; lp[0] = x; lp[1] = y; lp[2] = z; }
     mt += dt;
@@ -774,14 +794,21 @@
     rest.x += (dx - rest.x) * ks; rest.y += (dy - rest.y) * ks;
     slosh.x = clamp((dx - rest.x) * 1.8); slosh.y = clamp((dy - rest.y) * 1.8);
     if (mode === 'door') return;
-    // Its top or its face points at the floor: hands are turning it over. Fingers on the glass are
-    // a grip, not a stroke, and a pet it felt a moment ago was the same hand, so it takes that back.
-    if (lp[1] < -3 || lp[2] < -6) {
-      gripUntil = Math.max(gripUntil, performance.now() + 800);
+    // Is it being turned over? Which way is down now is compared with a moment ago. While it
+    // turns, and for a moment after, fingers on the glass are a grip, not a stroke. A pet it felt
+    // just before it ended up with its top or its face to the floor was the same hand, so it takes
+    // that back. Held steady it can be stroked whichever way up it is.
+    if (!was.length || mt - wasAt >= 100) { wasAt = mt; was.push(lp.slice()); if (was.length > 5) was.shift(); }
+    const o = was[0], over = lp[1] < -3 || lp[2] < -6;
+    const same = (lp[0] * o[0] + lp[1] * o[1] + lp[2] * o[2]) / (Math.hypot(lp[0], lp[1], lp[2]) * Math.hypot(o[0], o[1], o[2]) || 1);
+    sense.turning = same < 0.906;      // down has swung more than 25 degrees
+    if (sense.turning) {
+      gripUntil = Math.max(gripUntil, performance.now() + 500);
+      if (over) overUntil = performance.now() + 2500;    // held the wrong way up, the hand goes on gripping a while
       for (const t of fingers.values()) t.grip = true;
-      if (taken && taken.g === gen && mt - taken.at < 1000) unpet();
     }
     if (taken && (taken.g !== gen || mt - taken.at >= 1000)) taken = null;
+    if (taken && over && !taken.over) unpet();
     // Flying: for a moment nothing pulls on it at all, as in a jump.
     fallMs = pull < 4 ? fallMs + dt : 0;
     if (fallMs >= 130 && mt > flyQuiet) { flyQuiet = mt + 1500; shakeQuiet = mt + 900; turns = []; peak = null; feel(4); }
@@ -869,7 +896,7 @@
   // so its face would never be upside down. A page that fills the screen may ask it not to.
   const canFill = !!document.documentElement.requestFullscreen && !!(screen.orientation && screen.orientation.lock);
   const handheld = navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches;
-  let fillAgain = false, gripUntil = 0, turnHinted = false;
+  let fillAgain = false, gripUntil = 0, overUntil = 0, turnHinted = false;
   async function holdStill() {
     if (!canFill) return;
     try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (e) { return; }
@@ -902,7 +929,8 @@
   let touch = null, hearts = [], lastHeart = 0;      // touch: the newest finger, the one its eyes follow
   let stroke = null;                   // the stroke going on, or the last one: was it felt, and when did it last move
   let taken = null;                    // the pet it has just felt, in case it turns out to have been a gripping hand
-  const gripped = () => performance.now() < gripUntil;
+  let lastFinger = null;               // what the last finger did, for "What it senses right now"
+  const gripped = () => { const now = performance.now(); return now < gripUntil || (now < overUntil && (lp[1] < -3 || lp[2] < -6)); };
   function petting() { for (const t of fingers.values()) if (t.pet) return t; return null; }
   function unpet() {                   // that was a hand taking hold of it to turn it over: the pet is taken back
     mem = taken.mem; taken = null; stroke = null;
@@ -914,7 +942,7 @@
   }
   cv.addEventListener('pointerdown', e => {
     if (mode === 'door') return;
-    touch = { x: e.clientX, y: e.clientY, far: 0, pet: false, grip: gripped(), swung: false };
+    touch = { x: e.clientX, y: e.clientY, far: 0, slid: 0, pet: false, grip: gripped(), swung: false };
     fingers.set(e.pointerId, touch);
     try { cv.setPointerCapture(e.pointerId); } catch (err) {}
   });
@@ -923,12 +951,13 @@
     if (!t) return;
     const far = Math.hypot(e.clientX - t.x, e.clientY - t.y);
     t.x = e.clientX; t.y = e.clientY;
+    t.slid += far;
     if (t.pet) { if (stroke) stroke.at = performance.now(); return; }
     // A hand that grips it to turn it over is not stroking it. So a slide does not count while it
-    // is being turned over or swung about, or just as the screen turns. A hand that only wobbles
-    // as it is stroked is fine.
+    // is being turned over or shaken, or just as the screen turns. A hand that wobbles as it is
+    // stroked is fine, and so is any way of holding it steady.
     if (gripped()) { t.grip = true; t.far = 0; return; }
-    if (sense.push > 6) { t.swung = true; t.far = 0; return; }
+    if (sense.push > 8) { t.swung = true; t.far = 0; return; }
     t.far += far;
     if (t.far <= STROKE) return;
     const first = !petting();          // more fingers in the same stroke are still one pet
@@ -937,11 +966,11 @@
     if (!first) return;
     stroke = { felt: true, at: performance.now(), wait: 0 };
     if (mode === 'night') say('It smiles in its sleep.');
-    else if (mode === 'awake') { const before = mem.slice(); feel(0); taken = { mem: before, at: mt, g: gen }; }
+    else if (mode === 'awake' || (mode === 'morning' && canCut)) { const before = mem.slice(); feel(0); taken = { mem: before, at: mt, g: gen, over: lp[1] < -3 || lp[2] < -6 }; }
     else {
-      // Busy with something else: it feels this stroke as soon as it is free. While it is waking
-      // and telling its dream, that is only if the finger is still stroking then: a hand that has
-      // just picked it up slides about on the glass.
+      // Busy with something else: it feels this stroke as soon as it is free. While it is still
+      // waking, that is only if the finger is still stroking then: a hand that has just picked it
+      // up slides about on the glass.
       stroke.felt = false;
       stroke.wait = mode === 'busy' ? 2500 : 400;
     }
@@ -953,10 +982,15 @@
     if (touch === t) touch = [...fingers.values()].pop() || null;
     if (!petting()) purr(false);
     if (fillAgain && e.type === 'pointerup') { fillAgain = false; if (!document.fullscreenElement) holdStill(); }
-    if (t.pet || t.grip || gripped() || e.type !== 'pointerup') return;
-    // It never ignores a finger without a word: it says what a pet is.
-    if (mode === 'awake') { blinkEnd = performance.now() + 160; tone(880, 60); say(t.swung ? 'Hold it still to pet it.' : HOW_TO_PET); }
-    else if (mode === 'night') say('It sleeps on. ' + howToWake() + ' to wake it.');
+    const held = t.grip || gripped();
+    lastFinger = { slid: Math.round(t.slid), pet: t.pet, why: held ? 'it was being turned over' : t.swung ? 'it was being shaken' : 'the slide was too short' };
+    if (t.pet || e.type !== 'pointerup') return;
+    // It never ignores a finger without a word: it says what a pet is, or why that was not one.
+    if (mode === 'awake') {
+      if (held) { if (t.slid > STROKE) say('It was being turned over, so that was not a pet.'); return; }
+      blinkEnd = performance.now() + 160; tone(880, 60);
+      say(t.swung ? 'Hold it still to pet it.' : HOW_TO_PET);
+    } else if (mode === 'night' && !held) say('It sleeps on. ' + howToWake() + ' to wake it.');
   }
   cv.addEventListener('pointerup', letGo);
   cv.addEventListener('pointercancel', letGo);
@@ -1149,6 +1183,12 @@
     $('count').textContent = count() + ' of 15 dreams.';
     $('bookN').textContent = count() + ' of 15';
   }
+  function flashBook(times) {
+    const b = $('bookBtn');
+    b.classList.remove('fresh'); void b.offsetWidth;
+    b.style.animationIterationCount = times;
+    b.classList.add('fresh');
+  }
   function openDream(k) {
     oneK = k; oneAt = performance.now();
     $('bookAll').hidden = true; $('bookOne').hidden = false;
@@ -1222,11 +1262,12 @@
   setInterval(() => {
     if (!$('menu').open || !$('sensesBox').open) return;
     const way = !sense.has ? 'it has no motion sensor here' : lp[2] < -7 ? 'on its face' : lp[1] < -6.5 ? 'upside down' : lp[2] > 7 ? 'on its back' : lp[1] > 6.5 ? 'upright' : 'tilted';
-    $('senses').textContent = 'Which way up: ' + way + '.\n'
+    $('senses').textContent = 'Which way up: ' + way + (sense.turning ? ', and being turned over' : '') + '.\n'
       + (sense.has ? 'How heavy it feels: ' + sense.pull.toFixed(1) + '. It is about 10 at rest and near 0 when it flies. Lowest lately: ' + sense.low.toFixed(1) + '.\n'
         + 'How hard it is pushed: ' + sense.push.toFixed(1) + '. A shake is 8 or more, back and forth.\n' : '')
       + (sense.hears ? 'Sound: ' + sense.loud.toFixed(2) + '. Usually ' + sense.usual.toFixed(2) + ' here, so loud is above ' + loudLine().toFixed(2) + '.\n' : 'Sound: it cannot hear here.\n')
       + (sense.light >= 0 ? 'Light: ' + Math.round(sense.light) + ' out of 255. Dark is below 30.' : 'Light: it is not using the camera.')
+      + (lastFinger ? '\nLast finger: slid ' + lastFinger.slid + '. A pet is more than ' + STROKE + '. ' + (lastFinger.pet ? 'It was a pet.' : 'Not a pet: ' + lastFinger.why + '.') : '')
       + (screenAngle() ? '\nThe screen has turned ' + screenAngle() + '° from the phone.' : '');
   }, 250);
 
@@ -1273,6 +1314,39 @@
   drawBook();
   requestAnimationFrame(frame);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+  // ---- which copy of the page this is, and whether a newer one has been published since.
+  // A page left open keeps running the old copy, so it looks for a newer one when it is opened
+  // and each time it comes back into view. At the door it just loads it. In the middle of play
+  // it says so, and the menu offers it.
+  const mine = Date.parse(document.lastModified) || 0;
+  const dated = mine > 0 && Date.now() - mine > 5000;      // a server that gives no date makes it "now"
+  if (dated) {
+    $('copyOf').textContent = 'This copy of the page is from ' + new Date(mine).toLocaleString(undefined, { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }) + '.';
+    $('about').hidden = false;
+  }
+  let lookedAt = -1e9;
+  async function lookForNewer() {
+    if (!dated || !$('newer').hidden || performance.now() - lookedAt < 3000) return;
+    lookedAt = performance.now();
+    try {
+      const r = await fetch(location.href, { method: 'HEAD', cache: 'no-store' });
+      const theirs = Date.parse(r.headers.get('last-modified') || '') || 0;
+      if (theirs < mine + 2000) return;
+      let tried = '';
+      try { tried = sessionStorage.getItem('dreamphone-loaded') || ''; } catch (e) {}
+      if (mode === 'door' && tried !== String(theirs)) {
+        try { sessionStorage.setItem('dreamphone-loaded', String(theirs)); } catch (e) {}
+        location.reload();
+        return;
+      }
+      $('newer').hidden = false;
+      if (mode === 'awake') say('A newer copy of this page is ready. It is in the menu.');
+    } catch (e) { /* no internet: carry on with this copy */ }
+  }
+  $('loadNew').onclick = () => location.reload();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') lookForNewer(); });
+  setTimeout(lookForNewer, 1500);
 
   // For tests/phone-check.mjs: a way to feed in pretend movement and to look inside.
   window.dreamPhone = {

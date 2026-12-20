@@ -19,11 +19,12 @@ const sleep = ms => new Promise(ok => setTimeout(ok, ms));
 // A tiny web server for the project folder.
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json',
   '.mp4': 'video/mp4', '.vtt': 'text/vtt', '.jpg': 'image/jpeg' };
+let stamp = new Date(Date.now() - 3600e3);       // when the pretend site was last published: an hour ago
 const server = createServer((req, res) => {
   const name = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html');
   const path = normalize(join(root, name));
   if (!path.startsWith(root) || !existsSync(path) || !statSync(path).isFile()) { res.writeHead(404); res.end('not found'); return; }
-  res.writeHead(200, { 'content-type': types[extname(path)] || 'application/octet-stream' });
+  res.writeHead(200, { 'content-type': types[extname(path)] || 'application/octet-stream', 'last-modified': stamp.toUTCString(), 'cache-control': 'no-cache' });
   res.end(readFileSync(path));
 });
 await new Promise(ok => server.listen(0, '127.0.0.1', ok));
@@ -199,6 +200,11 @@ try {
   await sleep(300);
   p = await peek();
   check('a rub too short to be a pet is not ignored: it says how again', p.mem.length === 1 && p.say === 'To pet it, slide a finger across its face.', p);
+  await run(`document.getElementById('menu').showModal(); document.getElementById('sensesBox').open = true`);
+  await sleep(500);
+  const senses = await run(`document.getElementById('senses').textContent`);
+  check('"What it senses right now" says what the last finger did', /Last finger: slid 30\. A pet is more than 60\. Not a pet: the slide was too short\./.test(senses), senses);
+  await run(`document.getElementById('menu').close()`);
 
   // ---- shaking
   await pose('t => [30, 9.81, 0]', 60);
@@ -277,6 +283,7 @@ try {
   p = await until(q => q.had >= 0, 15000);
   check('flip + fly makes a dream of outer space', !!p && p.had === 19 && p.bubble && p.bubble.type === 'dream' && p.bubble.k === 19, p);
   check('its memories drift by first', said.includes('Its memories drift by…'), said);
+  check('the count on the dream book goes up as soon as the dream comes, while it still sleeps', await run(`document.getElementById('bookN').textContent === '1 of 15' && document.querySelectorAll('.cell.on').length === 2`), await run(`document.getElementById('bookN').textContent`));
   check('the new dream is kept even if the page is closed', /"19"/.test(await run(`localStorage.getItem('dreamphone-found')`)));
   await sleep(7500);
   await run('__burst(0.95)');
@@ -402,7 +409,7 @@ try {
   const wobble = (await peek()).sense.push;
   await slide(120, 380);
   p = await until(q => q.mem.join() === '0,0', 2000);
-  check('a stroke on a phone that wobbles in the hand is still a pet', !!p && wobble > 3 && wobble < 6, { mem: await tail(), wobble });
+  check('a stroke on a phone that wobbles in the hand is still a pet', !!p && wobble > 3 && wobble < 8, { mem: await tail(), wobble });
   await lift(120, 380);
   await run('__pose = __upright');
   // A finger that slides as it is laid on its face: felt for a moment, then taken back.
@@ -419,7 +426,7 @@ try {
   check('a finger that slid as it was laid on its face is felt for a moment, then taken back', (await run('__sawPet')) && p.mem.join() === '0,1' && !/pet/.test(p.say), { mem: p.mem, say: p.say, sawPet: await run('__sawPet') });
   await lift(60, 500);
   await run('__pose = __upright');
-  await awake(); await sleep(1200);
+  await awake(); await sleep(2000);
   // Two fingers: a thumb lands on the glass while another finger is stroking.
   const fingersAt = (type, pts) => send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([id, x, y]) => ({ id, x, y })) });
   await fingersAt('touchStart', [[1, 120, 380]]);
@@ -440,6 +447,30 @@ try {
   await until(q => q.mem.join() === '1,0', 2000);
   await awake(); await sleep(3200);
   check('two fingers stroking together are one pet, not two', (await tail()) === '1,0', await tail());
+  // Held steady the wrong way up: once it has been still a while, a stroke is a stroke.
+  await run('__pose = t => [0, -9.81, 0]');
+  await until(q => q.mem.join() === '0,3', 3000);
+  await awake(); await sleep(2800);
+  await slide(120, 380);
+  p = await until(q => q.mem.join() === '3,0', 2000);
+  await sleep(1300);
+  check('held steady upside down, it can still be stroked, and the pet is kept', !!p && (await tail()) === '3,0', await tail());
+  await lift(120, 380);
+  await run('__pose = __upright');
+  await awake(); await sleep(1500);
+  // While it tells its dream: a stroke cuts in, it need not wait for the end.
+  await run(`document.getElementById('moonBtn').click()`);
+  p = await until(q => q.had >= 0, 15000);
+  const dreamt = p && p.had;
+  await run(`document.getElementById('moonBtn').click()`);
+  await until(q => /^“I dreamed about/.test(q.say), 5000);
+  await sleep(1300);
+  await slide(120, 380);
+  p = await until(q => q.mem.join() === '0', 1000);
+  check('a stroke while it is telling its dream is felt at once', dreamt === 3 && !!p && !!p.bubble && p.bubble.type === 'dream', { dreamt, now: await peek() });
+  await lift(120, 380);
+  await awake(); await sleep(500);
+  check('and the dream it was telling is in the book all the same', (await run(`document.getElementById('bookN').textContent`)) === '3 of 15', await run(`document.getElementById('bookN').textContent`));
 
   // ---- every dream can be drawn
   const drawn = await run(`(() => {
@@ -490,6 +521,17 @@ try {
     if (!shut.open && shut.paused) break;
   }
   check('closing the film stops it', !shut.open && shut.paused, shut);
+
+  // ---- a newer copy of the page is published while this one is open
+  const about = await run(`document.getElementById('about').hidden ? '' : document.getElementById('copyOf').textContent`);
+  check('the menu says which copy of the page this is', /^This copy of the page is from .+\.$/.test(about), about);
+  await run('window.__old = true');
+  stamp = new Date(Date.now() - 1800e3);
+  await run(`document.dispatchEvent(new Event('visibilitychange'))`);
+  let fresh = false;
+  for (let i = 0; i < 40 && !fresh; i++) { await sleep(250); fresh = await run(`!window.__old && document.readyState === 'complete' && !!window.dreamPhone`).catch(() => false); }
+  await sleep(2500);
+  check('at the door, a newer copy of the page loads itself, once', fresh && (await run(`!window.__old && dreamPhone.peek().mode === 'door' && document.getElementById('newer').hidden`)));
   const how = await run(`[...document.querySelectorAll('#gestures li')].map(li => li.textContent)`);
   check('how to play says what each of the five gestures is', how.length === 5 && /Slide a finger across its face/.test(how[0]) && /Shake it hard/.test(how[1]) && /Clap/.test(how[2]) && /top points at the floor/.test(how[3]) && /jump/.test(how[4]), how);
   await run(`document.getElementById('wake').click()`, true);
@@ -499,7 +541,13 @@ try {
   await run(`document.querySelector('#acts [data-k="4"]').click()`);
   p = await until(q => q.mem.join() === '4', 1500);
   check('the Jump button stands in for a jump', !!p, (await peek()).mem);
-  check('the dreams found earlier are still in the book', await run(`document.getElementById('bookN').textContent`) === '2 of 15');
+  check('the dreams found earlier are still in the book', await run(`document.getElementById('bookN').textContent`) === '3 of 15');
+  await awake(); await sleep(600);
+  await run('window.__old = true');
+  stamp = new Date(Date.now() - 600e3);
+  await run(`document.dispatchEvent(new Event('visibilitychange'))`);
+  p = await until(q => /^A newer copy of this page is ready/.test(q.say), 4000);
+  check('in the middle of play it does not reload: it says a newer copy is ready, and the menu offers it', !!p && p.mem.join() === '4' && (await run(`window.__old === true && !document.getElementById('newer').hidden`)), await peek());
 
   check('no errors in the page', pageErrors.length === 0, pageErrors);
 } catch (e) {

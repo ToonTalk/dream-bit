@@ -98,6 +98,9 @@ The whole screen is its face.
   A browser that will not do that (an iPhone's) needs auto-rotate switched off.
 - The 15 dreams are the same as the micro:bit's, drawn in color and moving. The dream book
   keeps them, and a dream can be shared as a picture.
+- A page left open keeps running the old copy. The menu says which copy is running. The page
+  looks for a newer one when it opens and when it comes back into view: at the door it loads
+  it, and in the middle of play it says so and the menu offers it.
 
 It uses the phone's motion sensor, touch screen, microphone, speaker and voice, and where the
 phone has them its buzzer and (if allowed) its camera. Nothing it hears or sees is kept or sent
