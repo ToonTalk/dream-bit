@@ -86,8 +86,10 @@ This presses the button in a Chrome nobody sees, with a pretend micro:bit on the
 The same idea for a phone: <https://toontalk.github.io/dream-bit/phone/>. Open it on the phone itself.
 The whole screen is its face.
 
-- **Pet**: stroke its face. **Shake**: shake it. **Loud**: clap. **Flip**: hold it upside down.
-  **Fly**: hold it tight and jump. Never throw a phone.
+- **Pet**: slide a finger across its face, at least a finger's width (a tap is not a pet).
+  **Shake**: shake it hard a few times. **Loud**: clap or shout. **Flip**: hold it with its top
+  pointing at the floor for a second. **Fly**: hold it tight and jump. Never throw a phone.
+  "How to play" in the menu says the same.
 - **Sleep**: lay it on its face, or press the moon. It can also sleep when the room goes dark,
   if you let it use the camera to see.
 - **Wake**: pick it up. It tells you its dream and shows it.

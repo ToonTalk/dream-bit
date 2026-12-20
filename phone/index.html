@@ -34,8 +34,9 @@
   .chip { display: inline-block; padding: 2px 11px 3px; margin: 0 2px; border-radius: 999px; background: var(--chip); color: var(--ink); font-weight: 600; }
   .chip::before { content: ""; display: inline-block; width: .62em; height: .62em; margin-right: 6px; border-radius: 50%; background: var(--c); }
   .say { margin: 0 auto 10px; max-width: 24em; min-height: 2.8em; display: flex; align-items: end; justify-content: center; text-align: center; font-size: 1.12rem; font-weight: 600; text-wrap: balance; }
-  .acts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-bottom: 10px; pointer-events: auto; }
-  .bar { display: flex; justify-content: space-between; align-items: center; pointer-events: auto; }
+  .acts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-bottom: 10px; }
+  .bar { display: flex; justify-content: space-between; align-items: center; }
+  .acts button, .bar button { pointer-events: auto; }      /* the gaps between the buttons are still its face */
   button { font: inherit; color: var(--ink); background: var(--btn); border: 0; border-radius: 999px; padding: 9px 16px; cursor: pointer; touch-action: manipulation; transition: background 1.2s, color 1.2s; }
   button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid #4a90ff; outline-offset: 2px; }
   .bar button { height: 52px; min-width: 52px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-weight: 700; }
@@ -167,13 +168,22 @@
   <label class="opt" id="stillRow"><input type="checkbox" id="stillOpt"> <span>Fill the screen, so its face does not turn when the phone turns</span></label>
   <details>
     <summary>How to play</summary>
+    <p>Do things to it. It can feel five things:</p>
+    <ul id="gestures">
+      <li><b>A pet.</b> Slide a finger across its face, at least as far as a finger is wide. A tap is not a pet. One stroke is one pet: lift your finger and stroke again for another.</li>
+      <li><b>A shake.</b> Shake it hard, back and forth, a few times.</li>
+      <li><b>A loud noise.</b> Clap near it, or shout. In a noisy room it takes a louder noise.</li>
+      <li><b>Upside down.</b> Turn it until its top points at the floor, and hold it there for a second.</li>
+      <li><b>Flying.</b> Hold it tight and jump. It feels the moment you are both in the air. Never throw a phone.</li>
+    </ul>
+    <p>Then let it dream:</p>
     <ul>
-      <li><b>Do things to it.</b> Stroke its face. Shake it. Clap. Hold it upside down. Hold it tight and jump.</li>
+      <li><b>One thing at a time.</b> Each thing takes it a second or two. Wait until its face is calm before the next.</li>
       <li><b>It remembers the last two things.</b> They show at the top.</li>
-      <li><b>Let it sleep.</b> Lay it on its face. Or press the moon, and watch it dream about its two memories.</li>
-      <li><b>Wake it.</b> Pick it up, and it tells you its dream.</li>
+      <li><b>Let it sleep.</b> Lay it on its face and leave it still for two seconds. Or press the moon, and watch it dream about its two memories.</li>
+      <li><b>Wake it.</b> Pick it up, and it tells you its dream. A shake wakes it too.</li>
       <li>Two memories make one dream. There are 15 to find.</li>
-      <li><b>Never throw a phone.</b> A jump is enough to make it fly.</li>
+      <li>Did it miss something? “What it senses right now”, below, shows what it feels.</li>
       <li id="turnTip">If its face turns when you turn the phone, choose “Fill the screen” above.</li>
     </ul>
   </details>
@@ -594,6 +604,10 @@
   async function idle(g) {
     mode = 'awake';
     face('awake'); bubble(null);
+    if (stroke && !stroke.felt && performance.now() - stroke.at < stroke.wait) {
+      stroke.felt = true;
+      return feel(0);                  // it was stroked while it was busy: it feels that now
+    }
     if (dark) {                        // shaken awake in the dark: it stays up eight seconds
       await pause(8000, g);
       if (dark) start(night);
@@ -666,6 +680,7 @@
 
   async function night(g) {
     mode = 'night';
+    stroke = null;
     had = -1; isNew = bang = false;
     bubble(null);
     face('drowsy');
@@ -759,6 +774,14 @@
     rest.x += (dx - rest.x) * ks; rest.y += (dy - rest.y) * ks;
     slosh.x = clamp((dx - rest.x) * 1.8); slosh.y = clamp((dy - rest.y) * 1.8);
     if (mode === 'door') return;
+    // Its top or its face points at the floor: hands are turning it over. Fingers on the glass are
+    // a grip, not a stroke, and a pet it felt a moment ago was the same hand, so it takes that back.
+    if (lp[1] < -3 || lp[2] < -6) {
+      gripUntil = Math.max(gripUntil, performance.now() + 800);
+      for (const t of fingers.values()) t.grip = true;
+      if (taken && taken.g === gen && mt - taken.at < 1000) unpet();
+    }
+    if (taken && (taken.g !== gen || mt - taken.at >= 1000)) taken = null;
     // Flying: for a moment nothing pulls on it at all, as in a jump.
     fallMs = pull < 4 ? fallMs + dt : 0;
     if (fallMs >= 130 && mt > flyQuiet) { flyQuiet = mt + 1500; shakeQuiet = mt + 900; turns = []; peak = null; feel(4); }
@@ -854,7 +877,7 @@
   }
   const screenAngle = () => (screen.orientation && typeof screen.orientation.angle === 'number' ? screen.orientation.angle : +window.orientation || 0);
   function screenTurned() {          // it turned after all: an iPhone, or the screen is not filled
-    gripUntil = performance.now() + 700;
+    gripUntil = Math.max(gripUntil, performance.now() + 700);
     if (!screenAngle() || turnHinted || !sense.has || (mode !== 'awake' && mode !== 'busy')) return;
     turnHinted = true;
     say('Its face turned with the screen. To keep it still, ' + (canFill ? 'choose “Fill the screen” in the menu.' : 'switch auto-rotate off.'));
@@ -873,34 +896,66 @@
 
   // ---- touch: a stroke is a pet
   const cv = $('stage'), cx = cv.getContext('2d');
-  let touch = null, hearts = [], lastHeart = 0;
+  const fingers = new Map();           // every finger on the glass
+  const STROKE = 60;                   // how far a finger has to slide to pet it: about a finger's width
+  const HOW_TO_PET = 'To pet it, slide a finger across its face.';
+  let touch = null, hearts = [], lastHeart = 0;      // touch: the newest finger, the one its eyes follow
+  let stroke = null;                   // the stroke going on, or the last one: was it felt, and when did it last move
+  let taken = null;                    // the pet it has just felt, in case it turns out to have been a gripping hand
+  const gripped = () => performance.now() < gripUntil;
+  function petting() { for (const t of fingers.values()) if (t.pet) return t; return null; }
+  function unpet() {                   // that was a hand taking hold of it to turn it over: the pet is taken back
+    mem = taken.mem; taken = null; stroke = null;
+    drawMem();
+    for (const t of fingers.values()) { t.pet = false; t.grip = true; t.far = 0; }
+    purr(false);
+    say('');
+    start(idle);
+  }
   cv.addEventListener('pointerdown', e => {
     if (mode === 'door') return;
-    touch = { id: e.pointerId, x: e.clientX, y: e.clientY, far: 0, pet: false };
+    touch = { x: e.clientX, y: e.clientY, far: 0, pet: false, grip: gripped(), swung: false };
+    fingers.set(e.pointerId, touch);
     try { cv.setPointerCapture(e.pointerId); } catch (err) {}
   });
   cv.addEventListener('pointermove', e => {
-    if (!touch || e.pointerId !== touch.id) return;
-    const far = Math.hypot(e.clientX - touch.x, e.clientY - touch.y);
-    touch.x = e.clientX; touch.y = e.clientY;
-    // A hand that grips it to turn it over is not stroking it. So a finger only counts while the
-    // phone is held still and the right way up, and the jump when the screen turns does not count.
-    if (!touch.pet && (sense.push > 2.5 || lp[1] < -3 || lp[2] < -6 || performance.now() < gripUntil)) { touch.far = 0; touch.grip = true; return; }
-    touch.far += far;
-    if (!touch.pet && touch.far > 60) {
-      touch.pet = true;
-      purr(true);
-      if (mode === 'night') say('It smiles in its sleep.'); else feel(0);
+    const t = fingers.get(e.pointerId);
+    if (!t) return;
+    const far = Math.hypot(e.clientX - t.x, e.clientY - t.y);
+    t.x = e.clientX; t.y = e.clientY;
+    if (t.pet) { if (stroke) stroke.at = performance.now(); return; }
+    // A hand that grips it to turn it over is not stroking it. So a slide does not count while it
+    // is being turned over or swung about, or just as the screen turns. A hand that only wobbles
+    // as it is stroked is fine.
+    if (gripped()) { t.grip = true; t.far = 0; return; }
+    if (sense.push > 6) { t.swung = true; t.far = 0; return; }
+    t.far += far;
+    if (t.far <= STROKE) return;
+    const first = !petting();          // more fingers in the same stroke are still one pet
+    t.pet = true;
+    purr(true);
+    if (!first) return;
+    stroke = { felt: true, at: performance.now(), wait: 0 };
+    if (mode === 'night') say('It smiles in its sleep.');
+    else if (mode === 'awake') { const before = mem.slice(); feel(0); taken = { mem: before, at: mt, g: gen }; }
+    else {
+      // Busy with something else: it feels this stroke as soon as it is free. While it is waking
+      // and telling its dream, that is only if the finger is still stroking then: a hand that has
+      // just picked it up slides about on the glass.
+      stroke.felt = false;
+      stroke.wait = mode === 'busy' ? 2500 : 400;
     }
   });
   function letGo(e) {
-    if (!touch || e.pointerId !== touch.id) return;
-    const t = touch;
-    touch = null;
-    purr(false);
+    const t = fingers.get(e.pointerId);
+    if (!t) return;
+    fingers.delete(e.pointerId);
+    if (touch === t) touch = [...fingers.values()].pop() || null;
+    if (!petting()) purr(false);
     if (fillAgain && e.type === 'pointerup') { fillAgain = false; if (!document.fullscreenElement) holdStill(); }
-    if (t.pet || t.grip || t.far > 12) return;
-    if (mode === 'awake') { blinkEnd = performance.now() + 160; tone(880, 60); say('Stroke it to pet it.'); }
+    if (t.pet || t.grip || gripped() || e.type !== 'pointerup') return;
+    // It never ignores a finger without a word: it says what a pet is.
+    if (mode === 'awake') { blinkEnd = performance.now() + 160; tone(880, 60); say(t.swung ? 'Hold it still to pet it.' : HOW_TO_PET); }
     else if (mode === 'night') say('It sleeps on. ' + howToWake() + ' to wake it.');
   }
   cv.addEventListener('pointerup', letGo);
@@ -1018,8 +1073,8 @@
       c.globalAlpha = 1;
     }
 
-    const stroking = touch && touch.pet;
-    const e = stroking ? (mode === 'night' ? 'sleepsmile' : mode === 'awake' || mode === 'busy' ? 'happy' : v.face) : v.face;
+    const pat = petting();
+    const e = pat ? (mode === 'night' ? 'sleepsmile' : mode === 'awake' || mode === 'busy' ? 'happy' : v.face) : v.face;
     const asleep = e === 'asleep' || e === 'sleepsmile';
     if (e === 'whee') {                // the air rushes past
       const q = (now - v.since) / 1200;
@@ -1039,7 +1094,7 @@
     if (now > blinkAt) { blinkEnd = now + 130; blinkAt = now + 2000 + Math.random() * 4000; }
     drawFace(c, now, fx, fy, u, e, now < blinkEnd);
 
-    if (stroking && now - lastHeart > 170) { lastHeart = now; hearts.push({ x: touch.x, y: touch.y, vx: (Math.random() - 0.5) * 50, at: now }); }
+    if (pat && now - lastHeart > 170) { lastHeart = now; hearts.push({ x: pat.x, y: pat.y, vx: (Math.random() - 0.5) * 50, at: now }); }
     hearts = hearts.filter(h => now - h.at < 1100);
     for (const h of hearts) { const a = (now - h.at) / 1100; c.globalAlpha = 1 - a; heart(c, h.x + h.vx * a, h.y - 26 - a * 100, u * (0.05 + 0.05 * a), '#ff3f76'); }
     c.globalAlpha = 1;

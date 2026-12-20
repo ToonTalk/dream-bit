@@ -191,7 +191,14 @@ try {
   await mouse('mousePressed', 200, 400); await mouse('mouseReleased', 200, 400);
   await sleep(300);
   p = await peek();
-  check('a tap is not a pet, and it says to stroke instead', p.mem.length === 1 && p.say === 'Stroke it to pet it.', p);
+  check('a tap is not a pet, and it says how to pet it', p.mem.length === 1 && p.say === 'To pet it, slide a finger across its face.', p);
+  await run(`document.getElementById('say').textContent = ''`);
+  await mouse('mousePressed', 200, 400);
+  for (let i = 1; i <= 3; i++) { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 200 + i * 10, y: 400, button: 'left' }); await sleep(30); }
+  await mouse('mouseReleased', 230, 400);
+  await sleep(300);
+  p = await peek();
+  check('a rub too short to be a pet is not ignored: it says how again', p.mem.length === 1 && p.say === 'To pet it, slide a finger across its face.', p);
 
   // ---- shaking
   await pose('t => [30, 9.81, 0]', 60);
@@ -248,7 +255,7 @@ try {
   check('a thumb sliding on the glass as it is turned over is not a pet, and the flip is felt', !!p, (await peek()).mem);
   await mouse('mouseReleased', 210, 500);
   await awake();
-  check('letting go of the grip is not taken for a tap', (await peek()).say !== 'Stroke it to pet it.', (await peek()).say);
+  check('letting go of the grip is not taken for a tap', !/pet it/.test((await peek()).say), (await peek()).say);
   await run('__pose = __upright');
   await sleep(700);
 
@@ -354,6 +361,86 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true, screenOrientation: { type: 'portraitPrimary', angle: 0 } });
   await sleep(300);
 
+  // ---- strokes it used to miss
+  const slide = async (x, y, steps = 10) => {          // a finger slides to the right; it stays down
+    await mouse('mousePressed', x, y);
+    for (let i = 1; i <= steps; i++) { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + i * 14, y, button: 'left' }); await sleep(20); }
+  };
+  const lift = (x, y, steps = 10) => mouse('mouseReleased', x + steps * 14, y);
+  const tail = async () => (await peek()).mem.join();
+  // While it is busy with something else: it is felt as soon as it is free.
+  await awake(); await sleep(1700);
+  await run('__pose = __shake');
+  await until(q => q.mode === 'busy' && q.mem[q.mem.length - 1] === 1, 2500);
+  await run('__pose = __upright');
+  await sleep(250);
+  await slide(120, 380);
+  const during = (await peek()).mode;
+  await lift(120, 380);
+  p = await until(q => q.mem.join() === '1,0', 4000);
+  check('a stroke while it is still dizzy from a shake counts as soon as it is free', !!p && during === 'busy', { mem: await tail(), during });
+  // While it is waking: only a finger that is still stroking when it is ready.
+  await awake(); await sleep(500);
+  const toBed = async () => { await run(`document.getElementById('moonBtn').click()`); await until(q => q.mode === 'night', 2000); await sleep(600); await run(`document.getElementById('moonBtn').click()`); await until(q => q.mode === 'morning', 2000); };
+  await toBed();
+  await slide(120, 380); await lift(120, 380);
+  await awake(); await sleep(400);
+  check('a stroke that ends while it is still waking up is not kept for later', (await tail()) === '1,0', await tail());
+  await pose('__shake', 900);
+  await until(q => q.mem.join() === '0,1', 2000);
+  await awake(); await sleep(500);
+  await toBed();
+  await mouse('mousePressed', 120, 380);
+  for (let i = 1; i <= 150 && (await peek()).mode === 'morning'; i++) { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 120 + (i % 2) * 90, y: 380, button: 'left' }); await sleep(40); }
+  p = await until(q => q.mem.join() === '1,0', 1500);
+  check('a finger still stroking when it has woken up is a pet', !!p, await tail());
+  await mouse('mouseReleased', 120, 380);
+  // In a hand that wobbles as it is stroked.
+  await awake(); await sleep(500);
+  await run('__pose = t => [4 * Math.sin(t / 40), 9.81, 4 * Math.cos(t / 40)]');     // pushed about 4 all the time: the old rule refused above 2.5
+  await sleep(700);
+  const wobble = (await peek()).sense.push;
+  await slide(120, 380);
+  p = await until(q => q.mem.join() === '0,0', 2000);
+  check('a stroke on a phone that wobbles in the hand is still a pet', !!p && wobble > 3 && wobble < 6, { mem: await tail(), wobble });
+  await lift(120, 380);
+  await run('__pose = __upright');
+  // A finger that slides as it is laid on its face: felt for a moment, then taken back.
+  await awake(); await sleep(500);
+  await pose('__shake', 900);
+  await until(q => q.mem.join() === '0,1', 2000);
+  await awake(); await sleep(500);
+  await run(`(() => { let saw = 0; window.__sawPet = false; __pose = t => {
+    if (!saw && dreamPhone.peek().mem.join() === '1,0') { saw = performance.now(); window.__sawPet = true; }
+    return saw && performance.now() - saw > 150 ? [0, 0, -9.81] : __upright(t); }; })()`);
+  await slide(60, 500);
+  await sleep(1100);
+  p = await peek();
+  check('a finger that slid as it was laid on its face is felt for a moment, then taken back', (await run('__sawPet')) && p.mem.join() === '0,1' && !/pet/.test(p.say), { mem: p.mem, say: p.say, sawPet: await run('__sawPet') });
+  await lift(60, 500);
+  await run('__pose = __upright');
+  await awake(); await sleep(1200);
+  // Two fingers: a thumb lands on the glass while another finger is stroking.
+  const fingersAt = (type, pts) => send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([id, x, y]) => ({ id, x, y })) });
+  await fingersAt('touchStart', [[1, 120, 380]]);
+  await fingersAt('touchMove', [[1, 130, 380]]);
+  await fingersAt('touchStart', [[1, 130, 380], [2, 30, 700]]);
+  for (let i = 1; i <= 8; i++) { await fingersAt('touchMove', [[1, 130 + i * 14, 380], [2, 30, 700]]); await sleep(20); }
+  p = await until(q => q.mem.join() === '1,0', 2000);
+  check('a stroke is still a pet when a thumb lands on the glass as well', !!p, await tail());
+  await fingersAt('touchEnd', []);
+  // Several fingers in one stroke are one pet, not several.
+  await awake(); await sleep(500);
+  await pose('__shake', 900);
+  await until(q => q.mem.join() === '0,1', 2000);
+  await awake(); await sleep(500);
+  await fingersAt('touchStart', [[1, 120, 380], [2, 120, 460]]);
+  for (let i = 1; i <= 8; i++) { await fingersAt('touchMove', [[1, 120 + i * 14, 380], [2, 120 + i * 14, 460]]); await sleep(20); }
+  await fingersAt('touchEnd', []);
+  await until(q => q.mem.join() === '1,0', 2000);
+  await awake(); await sleep(3200);
+  check('two fingers stroking together are one pet, not two', (await tail()) === '1,0', await tail());
+
   // ---- every dream can be drawn
   const drawn = await run(`(() => {
     const bad = [], c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
@@ -403,6 +490,8 @@ try {
     if (!shut.open && shut.paused) break;
   }
   check('closing the film stops it', !shut.open && shut.paused, shut);
+  const how = await run(`[...document.querySelectorAll('#gestures li')].map(li => li.textContent)`);
+  check('how to play says what each of the five gestures is', how.length === 5 && /Slide a finger across its face/.test(how[0]) && /Shake it hard/.test(how[1]) && /Clap/.test(how[2]) && /top points at the floor/.test(how[3]) && /jump/.test(how[4]), how);
   await run(`document.getElementById('wake').click()`, true);
   await awake();
   p = await until(q => /buttons stand in/.test(q.say), 5000);
