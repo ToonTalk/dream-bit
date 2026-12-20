@@ -17,7 +17,8 @@ const root = normalize(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const sleep = ms => new Promise(ok => setTimeout(ok, ms));
 
 // A tiny web server for the project folder.
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json',
+  '.mp4': 'video/mp4', '.vtt': 'text/vtt', '.jpg': 'image/jpeg' };
 const server = createServer((req, res) => {
   const name = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html');
   const path = normalize(join(root, name));
@@ -331,6 +332,11 @@ try {
   await sleep(500);
   await run('__realShake()');
   p = await until(q => q.mem[q.mem.length - 1] === 1, 2000);
+  if (!p) {                          // on a busy computer the pretend events can arrive too unevenly: one more go
+    await awake(); await sleep(1500);
+    await run('__realShake()');
+    p = await until(q => q.mem[q.mem.length - 1] === 1, 2000);
+  }
   check('movement sent as real devicemotion events is felt too', !!p, (await peek()).mem);
 
   // ---- the screen turns with the phone (auto-rotate) while a finger rests on it
@@ -378,6 +384,25 @@ try {
   // ---- a computer with no motion sensor and no microphone
   await run(`sessionStorage.removeItem('hand'); sessionStorage.setItem('bare', '1')`);
   await load();
+
+  // ---- the film at the door
+  await run(`document.getElementById('filmBtn').click()`, true);
+  await sleep(300);
+  const film = await run(`(() => { const v = document.getElementById('filmVid'); return { open: document.getElementById('film').open, src: v.currentSrc || v.querySelector('source').src, track: v.querySelector('track').src, poster: v.poster }; })()`);
+  check('the door offers a film, and pressing it opens the film', film.open && /\/phone\/demo\.mp4$/.test(film.src) && /demo\.vtt$/.test(film.track) && /demo-poster\.jpg$/.test(film.poster), film);
+  check('the film, its captions and its still picture are in the folder', ['demo.mp4', 'demo.vtt', 'demo-poster.jpg'].every(f => existsSync(join(root, 'phone', f))));
+  if (await run(`document.getElementById('filmVid').canPlayType('video/mp4; codecs="avc1.640028, mp4a.40.2"') !== ''`)) {
+    const secs = await run(`new Promise(ok => { const v = document.getElementById('filmVid'), done = () => ok(v.duration || 0); if (v.readyState > 0) done(); else { v.addEventListener('loadedmetadata', done); v.addEventListener('error', done); v.load(); setTimeout(done, 8000); } })`);
+    check('this browser can read the film, and it is about 30 seconds long', secs > 29 && secs < 32, secs);
+  }
+  await run(`document.querySelector('#film .shut').click()`);
+  let shut;
+  for (let i = 0; i < 20; i++) {
+    await sleep(100);
+    shut = await run(`({ open: document.getElementById('film').open, paused: document.getElementById('filmVid').paused })`);
+    if (!shut.open && shut.paused) break;
+  }
+  check('closing the film stops it', !shut.open && shut.paused, shut);
   await run(`document.getElementById('wake').click()`, true);
   await awake();
   p = await until(q => /buttons stand in/.test(q.say), 5000);

@@ -58,6 +58,7 @@ Dreams are saved on the micro:bit, so they survive unplugging.
 - `tests/install-check.mjs` — checks the Install button with a pretend micro:bit
 - `phone/` — Dream:phone, the same idea for a phone (see below)
 - `tests/phone-check.mjs` — checks Dream:phone with pretend senses
+- `tools/make-demo-video.mjs`, `tools/demo-stage.html` — make the 30-second film of Dream:phone
 - `tests/probe.py`, `tests/probe2.py` — the small probes used while building it
 
 ## After changing main.py
@@ -114,6 +115,22 @@ node tests/phone-check.mjs
 That strokes, shakes, claps at, turns over, drops, beds and wakes it with pretend senses, in a
 Chrome nobody sees. It cannot tell whether a real hand, clap or jump is felt on a real phone:
 try those by hand. The menu's "What it senses right now" shows the numbers it is going by.
+
+### The 30-second film
+
+The door of Dream:phone and the main page show a short film: `phone/demo.mp4`, with captions
+(`phone/demo.vtt`) and a still picture (`phone/demo-poster.jpg`). To make it again:
+
+```powershell
+node tools/make-demo-video.mjs
+```
+
+That films the real app, in real time, inside a drawn phone (`tools/demo-stage.html`) in a Chrome
+nobody sees. The senses are pretend, as in the check: the stage moves the drawn phone and tells
+the app's motion sensor the same thing. The purr, the tones and the dream music are the app's own
+sounds. The two voices are OpenAI's (a narrator, and one line standing in for the phone's own
+voice), so it needs `OPENAI_API_KEY` for any line it has not made before. It also needs ffmpeg,
+on the PATH or with its path in `FFMPEG`. The words and their times are at the top of the script.
 
 ## Loading and watching it from PowerShell
 

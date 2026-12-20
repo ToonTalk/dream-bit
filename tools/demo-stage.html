@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dream:phone demo stage</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23121833'/%3E%3Cpath d='M12 10v12l10-6z' fill='%23ffd978'/%3E%3C/svg%3E">
+<!--
+  The stage for the demo video. tools/make-demo-video.mjs films this page.
+
+  The phone in the picture is drawn, but what is on its screen is the real app (../phone/), running
+  as it does on a phone. The stage moves the drawn phone and, at the same moment, tells the app's
+  motion sensor the same thing: a shake is a shake, a jump is a moment of falling, face down is face down.
+  While the phone lies on its face nobody can see its screen, so the stage shows the app's own dream
+  bubble beside it, the way a film shows what somebody is dreaming.
+-->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #070b1d; }
+  #set {
+    position: absolute; left: 0; top: 0; width: 1280px; height: 720px; overflow: hidden;
+    font-family: system-ui, "Segoe UI", sans-serif; color: #eef1ff;
+    background: radial-gradient(900px 720px at 345px 362px, #303b86, #141b46 68%, #0c1130);
+    perspective: 1600px; perspective-origin: 345px 362px;
+  }
+  #night { position: absolute; inset: 0; opacity: 0; transition: opacity 1.6s; background: radial-gradient(900px 720px at 345px 362px, #141b48, #070b1d 70%); }
+  #night i { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: #fff; animation: twinkle 2.4s infinite alternate; }
+  @keyframes twinkle { from { opacity: .25; } to { opacity: .95; } }
+
+  /* The drawn phone. Its screen is a separate thing laid on top, so the screen can leave it as a dream. */
+  #phone, #screen { position: absolute; left: 0; top: 0; will-change: transform; }
+  #phone { width: 416px; height: 870px; margin: -435px 0 0 -208px; transform-style: preserve-3d; }
+  #phone .side { position: absolute; inset: 0; border-radius: 58px; backface-visibility: hidden; }
+  #phone .front { background: #0b0c13; box-shadow: inset 0 0 0 2px #34384f, 0 34px 70px rgb(0 0 0 / .5); }
+  #phone .back { transform: rotateY(180deg); background: linear-gradient(155deg, #414a7c, #232850 55%, #191d3a); box-shadow: inset 0 0 0 2px #565e92, 0 34px 70px rgb(0 0 0 / .5); }
+  #phone .back b { position: absolute; left: 34px; top: 34px; width: 150px; height: 150px; border-radius: 40px; background: rgb(0 0 0 / .22); box-shadow: inset 0 0 0 2px rgb(255 255 255 / .08); }
+  #phone .back b i { position: absolute; width: 52px; height: 52px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #4b5587, #0b0d1c 62%); box-shadow: 0 0 0 4px rgb(255 255 255 / .1); }
+  #screen { width: 390px; height: 844px; margin: -422px 0 0 -195px; border: 0; border-radius: 45px; background: #070b1d; }
+
+  #ring { position: absolute; border-radius: 50%; background: #141a44; opacity: 0; box-shadow: 0 0 0 7px rgb(255 255 255 / .1), 0 0 90px rgb(150 170 255 / .4); }
+  .dot { position: absolute; border-radius: 50%; background: rgb(255 255 255 / .2); opacity: 0; }
+  #zz { position: absolute; left: 470px; top: 120px; width: 120px; height: 150px; opacity: 0; transition: opacity .6s; }
+  #zz i { position: absolute; left: 0; bottom: 0; font: 800 40px system-ui, sans-serif; font-style: normal; color: #c3cbff; opacity: 0; animation: zz 2.6s infinite linear; }
+  #zz i:nth-child(2) { animation-delay: .87s; } #zz i:nth-child(3) { animation-delay: 1.73s; }
+  @keyframes zz { 0% { transform: translate(0, 0) scale(.6); opacity: 0; } 15% { opacity: .9; } 100% { transform: translate(70px, -120px) scale(1.25); opacity: 0; } }
+
+  #finger {
+    position: absolute; left: 0; top: 0; width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; opacity: 0;
+    background: rgb(255 255 255 / .3); border: 3px solid rgb(255 255 255 / .9); box-shadow: 0 5px 16px rgb(0 0 0 / .35);
+    transition: opacity .16s, width .12s, height .12s, margin .12s;
+  }
+  #finger.down { width: 48px; height: 48px; margin: -24px 0 0 -24px; background: rgb(255 255 255 / .5); }
+
+  /* Chrome's recorder watches which part of the picture is changing, and skips a quarter of a second when
+     that part changes. This veil, too faint to see, changes all over on every frame, so it never does. */
+  #veil { position: absolute; inset: 0; pointer-events: none; background: rgb(0 0 0 / .004); }
+  #cap { position: absolute; left: 600px; width: 630px; top: 252px; text-align: center; transition: opacity .22s; text-wrap: balance; }
+  #cap.low { top: 478px; }
+  #cap .big { font-size: 78px; font-weight: 800; letter-spacing: -.025em; line-height: 1.04; }
+  #cap.low .big { font-size: 62px; }
+  #cap .big span { color: #ff8a70; }
+  #cap .small { margin-top: 14px; font-size: 33px; font-weight: 600; color: #aab3e0; }
+  #cap.end .small { color: #ffd978; font-size: 36px; }
+  #cap.dream { display: flex; flex-direction: column-reverse; }
+  #cap.dream .small { margin: 0 0 6px; }
+  #cap.say .big { font-size: 60px; }
+  #shadow { position: absolute; left: 195px; top: 678px; width: 300px; height: 28px; border-radius: 50%; background: radial-gradient(closest-side, rgb(0 0 0 / .5), transparent); }
+</style>
+</head>
+<body>
+<div id="set">
+  <div id="night"></div>
+  <div id="shadow"></div>
+  <div id="ring"></div>
+  <div class="dot"></div><div class="dot"></div><div class="dot"></div>
+  <div id="zz"><i>z</i><i>z</i><i>z</i></div>
+  <div id="phone"><div class="side front"></div><div class="side back"><b><i style="left:16px;top:16px"></i><i style="left:82px;top:82px"></i></b></div></div>
+  <iframe id="screen" src="../phone/" title="Dream:phone"></iframe>
+  <div id="cap"><div class="big"></div><div class="small"></div></div>
+  <div id="finger"></div>
+  <div id="veil"></div>
+</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(ok => setTimeout(ok, ms));
+const ease = q => q < 0.5 ? 2 * q * q : 1 - 2 * (1 - q) * (1 - q);
+
+const P = { x: 345, y: 362, s: 0.72 };          // where the phone is held, and how big it is drawn
+const D = { x: 915, y: 262, k: 1.1 };           // where its dream shows while it lies on its face
+const BUB = { x: 195, y: 227.74, r: 163 };      // the app's own dream bubble, on its 390 by 844 screen
+const st = { dx: 0, dy: 0, rz: 0, ry: 0, s: 1 };  // how the phone is being moved right now
+let onPhone = true, dreamA = 0, fw = null, act = 'day';
+const LOG = [];
+let t0 = 0;
+const log = what => LOG.push([+((performance.now() - t0) / 1000).toFixed(3), what]);
+
+// stars for the night
+for (let i = 0; i < 70; i++) {
+  const s = document.createElement('i'), r = n => Math.abs(Math.sin(i * 12.9898 + n * 78.233) * 43758.5453) % 1;
+  s.style.cssText = `left:${r(1) * 1280}px;top:${r(2) * 720}px;animation-delay:${-r(3) * 4}s;transform:scale(${0.5 + r(4)})`;
+  $('night').append(s);
+}
+// the ring and the little circles that lead from the sleeping phone to its dream
+const ringR = BUB.r * D.k + 3;
+$('ring').style.cssText = `left:${D.x - ringR}px;top:${D.y - ringR}px;width:${ringR * 2}px;height:${ringR * 2}px`;
+[[548, 446, 9], [612, 408, 15], [684, 364, 22]].forEach(([x, y, r], i) => { document.querySelectorAll('.dot')[i].style.cssText = `left:${x - r}px;top:${y - r}px;width:${r * 2}px;height:${r * 2}px`; });
+
+function place() {
+  const t = `translate(${P.x + st.dx}px, ${P.y + st.dy}px) rotateZ(${st.rz}deg) rotateY(${st.ry}deg) scale(${P.s * st.s})`;
+  $('phone').style.transform = t;
+  const s = $('screen').style;
+  if (onPhone) { s.transform = t; s.clipPath = 'none'; s.opacity = Math.abs(st.ry) < 90 ? 1 : 0; }
+  else {
+    s.transform = `translate(${D.x}px, ${D.y + (422 - BUB.y) * D.k}px) scale(${D.k})`;
+    s.clipPath = `circle(${BUB.r}px at ${BUB.x}px ${BUB.y}px)`;
+    s.opacity = dreamA;
+  }
+  const rise = Math.max(0, -st.dy);            // the shadow on the ground shrinks as it leaves the ground
+  $('shadow').style.transform = `scaleX(${1 - rise / 240})`;
+  $('shadow').style.opacity = (1 - rise / 200) * (1 - Math.min(1, Math.abs(st.ry) / 90));
+  $('ring').style.opacity = onPhone ? 0 : dreamA;
+  document.querySelectorAll('.dot').forEach((d, i) => { d.style.opacity = onPhone ? 0 : Math.max(0, Math.min(1, dreamA * 3 - i * 0.6)); });
+}
+function tween(to, ms) {                         // move the phone smoothly to a new pose
+  const from = Object.assign({}, st), s = performance.now();
+  return new Promise(ok => (function step() {
+    const q = Math.min(1, (performance.now() - s) / ms), e = ease(q);
+    for (const k in to) st[k] = from[k] + (to[k] - from[k]) * e;
+    if (q < 1) requestAnimationFrame(step); else ok();
+  })());
+}
+const onStage = (ix, iy) => [P.x + (ix - 195) * P.s, P.y + (iy - 422) * P.s];   // a point on its screen, on the stage
+function fingerAt(ix, iy) { const [x, y] = onStage(ix, iy); $('finger').style.transform = `translate(${x}px, ${y}px)`; }
+
+let capNow = '';
+async function caption(big, small, where = '') {
+  const key = big + '|' + small + '|' + where;
+  if (key === capNow) return;
+  capNow = key;
+  const c = $('cap');
+  c.style.opacity = 0;
+  await sleep(200);
+  if (capNow !== key) return;
+  c.className = where;
+  c.querySelector('.big').innerHTML = big; c.querySelector('.small').textContent = small;
+  c.style.opacity = 1;
+}
+
+// ---- watching the app: what it does decides what the stage shows around it
+let seen = {};
+let lastRaf = 0;
+function watch() {
+  requestAnimationFrame(watch);
+  { const n = performance.now(); if (t0 && lastRaf && n - lastRaf > 60) log('stall: nothing drawn for ' + Math.round(n - lastRaf) + ' ms'); lastRaf = n; }
+  let p = null;
+  try { p = fw && fw.dreamPhone && fw.dreamPhone.peek(); } catch (e) {}
+  if (p) {
+    const now = { mode: p.mode, face: p.face, say: p.say, mem: p.mem.join('+'), dark: p.dark, bubble: p.bubble ? p.bubble.type + ' ' + p.bubble.k : '' };
+    for (const k in now) if (now[k] !== seen[k]) { if (t0) log(k + ': ' + now[k]); seen[k] = now[k]; }
+    $('night').style.opacity = p.dark ? 1 : 0;
+    $('zz').style.opacity = !onPhone && p.face === 'asleep' && !p.bubble ? 1 : 0;
+    const want = !onPhone && p.bubble ? 1 : 0;
+    dreamA += (want - dreamA) * 0.16;
+    if (act === 'told' && p.say.startsWith('“I dreamed')) caption(p.say, 'it says:', 'dream say');
+    if (act === 'night' && !onPhone && p.bubble) {
+      if (p.bubble.type === 'mem') caption('', 'its last two memories drift by…', 'low');
+      else caption(fw.dreamPhone.NAMES[p.bubble.k], '…and melt into a dream:', 'low dream');
+    }
+  }
+  place();
+  $('veil').style.opacity = (veilFlip = !veilFlip) ? 1 : 0.5;
+}
+let veilFlip = false;
+
+// ---- the things a person does to it. Each moves the drawn phone and tells the app's sensor the same thing.
+const touch = (type, ix, iy) => fw.document.getElementById('stage').dispatchEvent(new fw.PointerEvent(type, { pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: ix, clientY: iy, bubbles: true }));
+async function tapWake() {
+  const b = fw.document.getElementById('wake').getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+  fingerAt(x, y); $('finger').style.opacity = 1;
+  await sleep(380);
+  $('finger').classList.add('down'); log('do: tap Wake it up');
+  fw.document.getElementById('wake').click();
+  await sleep(170);
+  $('finger').classList.remove('down');
+  await sleep(150);
+  $('finger').style.opacity = 0;
+}
+async function stroke(ms) {
+  const path = [[112, 404], [276, 386], [124, 436], [270, 420], [150, 404]];
+  const at = q => { const f = q * (path.length - 1), i = Math.min(path.length - 2, Math.floor(f)), e = ease(f - i); return [path[i][0] + (path[i + 1][0] - path[i][0]) * e, path[i][1] + (path[i + 1][1] - path[i][1]) * e]; };
+  fingerAt(...path[0]); $('finger').style.opacity = 1;
+  await sleep(220);
+  $('finger').classList.add('down'); log('do: stroke');
+  touch('pointerdown', ...path[0]);
+  const s = performance.now();
+  await new Promise(ok => (function step() {
+    const q = Math.min(1, (performance.now() - s) / ms), [x, y] = at(q);
+    fingerAt(x, y); touch('pointermove', x, y);
+    if (q < 1) requestAnimationFrame(step); else ok();
+  })());
+  touch('pointerup', ...at(1));
+  $('finger').classList.remove('down'); $('finger').style.opacity = 0;
+}
+async function shake(ms) {
+  const s = performance.now(), w = t => Math.sin((t - s) / 1000 * 2 * Math.PI * 4);
+  log('do: shake');
+  fw.__pose = () => [w(performance.now()) * 22, 9.81, 0];
+  await new Promise(ok => (function step() {
+    const now = performance.now(), q = (now - s) / ms, env = Math.sin(Math.min(1, q) * Math.PI) ** 0.5;
+    st.dx = w(now) * 46 * env; st.rz = w(now) * 6 * env;
+    if (q < 1) requestAnimationFrame(step); else ok();
+  })());
+  st.dx = st.rz = 0;
+  fw.__pose = fw.__upright;
+}
+async function jump() {
+  log('do: jump');
+  fw.__pose = () => [0, 15, 0];                 // knees push up...
+  await tween({ dy: 16, s: 0.985 }, 130);
+  fw.__pose = () => [0, 0.6, 0];                // ...and for a moment it falls with you: no pull at all
+  const s = performance.now(), air = 430;
+  await new Promise(ok => (function step() {
+    const q = Math.min(1, (performance.now() - s) / air);
+    st.dy = 16 - 122 * 4 * q * (1 - q) - 16 * q; st.s = 0.985 + 0.045 * Math.sin(q * Math.PI);
+    if (q < 1) requestAnimationFrame(step); else ok();
+  })());
+  fw.__pose = () => [0, 19, 0];                 // landing
+  await tween({ dy: 12, s: 0.99 }, 70);
+  fw.__pose = fw.__upright;
+  await tween({ dy: 0, s: 1 }, 160);
+}
+async function layDown() {
+  log('do: lay it on its face');
+  fw.__pose = () => [0, 0, -9.81];
+  await tween({ ry: 180, rz: -7, s: 0.95, dy: 14 }, 800);
+  onPhone = false; act = 'night';
+}
+async function pickUp() {
+  log('do: pick it up');
+  onPhone = true;                               // its screen is on the phone again (still facing away)
+  fw.__pose = fw.__upright;
+  await tween({ ry: 0, rz: 0, s: 1, dy: 0 }, 700);
+}
+
+// ---- the film
+async function run(plan) {
+  t0 = performance.now();
+  const wall = Date.now();
+  const at = s => sleep(Math.max(0, t0 + s * 1000 - performance.now()));
+  log('start');
+  await at(plan.wake - 0.4); await tapWake();
+  at(plan.pet - 0.35).then(() => caption('Stroke it', 'it purrs'));
+  await at(plan.pet - 0.22); await stroke(plan.petFor * 1000);
+  at(plan.shake - 0.35).then(() => caption('Shake it', 'it gets dizzy'));
+  await at(plan.shake); await shake(900);
+  at(plan.jump - 0.35).then(() => caption('Jump', 'it flies'));
+  await at(plan.jump); await jump();
+  at(plan.down - 0.35).then(() => caption('Lay it on its face', 'it falls asleep'));
+  await at(plan.down); await layDown();
+  await at(plan.up - 0.25); act = 'told'; caption('Pick it up', 'it tells you its dream');
+  await at(plan.up); await pickUp();
+  await at(plan.end); act = 'end'; caption('15 dreams to find', 'toontalk.github.io/dream-bit/phone', 'end');
+  await at(plan.stop);
+  return { wall, log: LOG };
+}
+
+$('screen').addEventListener('load', async () => {
+  fw = $('screen').contentWindow;
+  while (!fw.dreamPhone) await sleep(50);
+  caption('Dream<span>:</span>phone', 'a phone that dreams about its day');
+  watch();
+  await document.fonts.ready;
+  window.READY = true;
+});
+</script>
+</body>
+</html>

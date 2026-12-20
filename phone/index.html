@@ -55,6 +55,10 @@
   .opt { display: flex; gap: 9px; align-items: flex-start; text-align: left; cursor: pointer; }
   .opt input { width: 1.15em; height: 1.15em; margin: .15em 0 0; flex: none; }
   #door .opt { justify-content: center; }
+  button.link { background: none; padding: 9px 12px; border-radius: 10px; color: #c9d1ff; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  button.link svg { margin-right: 5px; }
+  #film { width: min(94vw, 860px); }
+  #film video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #0c1130; }
 
   /* The dream book and the menu */
   dialog { border: 0; border-radius: 22px; padding: 18px; width: min(94vw, 430px); max-height: 92dvh; overflow: auto; background: #fffaf0; color: #1f2540; }
@@ -124,8 +128,17 @@
     <button class="big" id="wake">Wake it up</button>
     <p class="note" id="doorNote">It will ask to use the microphone, so it can hear a clap. Nothing it hears leaves this phone.</p>
     <label class="opt"><input type="checkbox" id="eyeAtDoor"> <span>Let it see when the room goes dark (uses the camera)</span></label>
+    <p class="note"><button class="link" id="filmBtn"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M1 0l9 5-9 5z" fill="currentColor"/></svg>Watch a 30-second film</button></p>
   </div>
 </section>
+
+<dialog id="film" aria-label="A 30-second film of Dream:phone">
+  <video id="filmVid" controls playsinline preload="none" poster="demo-poster.jpg">
+    <source src="demo.mp4" type="video/mp4">
+    <track kind="captions" src="demo.vtt" srclang="en" label="English">
+  </video>
+  <div class="ends"><button class="shut" autofocus>Close</button></div>
+</dialog>
 
 <dialog id="book" aria-label="The dream book">
   <div id="bookAll">
@@ -1123,10 +1136,12 @@
     darkChanged();
   };
   $('menuBtn').onclick = () => { forgetStep = 0; $('forget').textContent = 'Forget every dream'; $('menu').showModal(); };
-  for (const d of [$('book'), $('menu')]) {
+  for (const d of [$('book'), $('menu'), $('film')]) {
     d.addEventListener('click', e => { if (e.target === d) d.close(); });            // a tap outside closes it
     d.querySelector('.shut').onclick = () => d.close();
   }
+  $('filmBtn').onclick = () => { $('film').showModal(); $('filmVid').play().catch(() => {}); };
+  $('film').addEventListener('close', () => $('filmVid').pause());
   $('actsOpt').onchange = () => { $('acts').hidden = !$('actsOpt').checked; keep('dreamphone-buttons', $('actsOpt').checked); };
   $('soundOpt').onchange = () => { keep('dreamphone-quiet', !soundOn()); if (!soundOn()) { purr(false); try { speechSynthesis.cancel(); } catch (e) {} } };
   $('eyeOpt').onchange = async () => {
